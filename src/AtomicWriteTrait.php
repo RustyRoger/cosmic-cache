@@ -30,17 +30,29 @@ trait AtomicWriteTrait {
 			return false;
 		}
 
-		$tmp = $file . '.' . random_int( 100000, 999999 ) . '.tmp';
-		$fp  = @fopen( $tmp, 'wb' );
+		$tmp = $file . '.' . bin2hex( random_bytes( 6 ) ) . '.tmp';
+		$fp  = @fopen( $tmp, 'xb' );
 		if ( false === $fp ) {
 			return false;
 		}
 
-		$ok = true;
+		$ok = false;
 		if ( flock( $fp, LOCK_EX ) ) {
-			$ok = ( false !== fwrite( $fp, $content ) );
-			fflush( $fp );
+			$length  = strlen( $content );
+			$written = 0;
+			while ( $written < $length ) {
+				$chunk = @fwrite( $fp, substr( $content, $written ) );
+				if ( false === $chunk || 0 === $chunk ) {
+					break;
+				}
+				$written += $chunk;
+			}
+			$flushed = fflush( $fp );
+			if ( function_exists( 'fsync' ) ) {
+				@fsync( $fp );
+			}
 			flock( $fp, LOCK_UN );
+			$ok = ( $written === $length ) && $flushed;
 		}
 		fclose( $fp );
 
