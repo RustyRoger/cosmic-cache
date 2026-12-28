@@ -266,6 +266,49 @@ class PurgerTest extends TestCase {
 		$this->assertFileExists( $this->path( $unrelated ) );
 	}
 
+	public function test_purge_url_removes_compound_query_variants_without_purging_home(): void {
+		$settings = array( 'cache_whitelist_query' => array( 'p', 'cat', 'paged', 'cpage' ) );
+		$hash_for = static function ( string $path, array $query ) use ( $settings ): string {
+			return sha1(
+				Vary::hashKey(
+					$settings,
+					array(
+						'scheme'  => 'https',
+						'host'    => 'example.com',
+						'path'    => $path,
+						'method'  => 'GET',
+						'ua'      => '',
+						'query'   => $query,
+						'cookies' => array(),
+					)
+				)
+			);
+		};
+		$post     = $hash_for( '/', array( 'p' => '42' ) );
+		$cpage2   = $hash_for( '/', array( 'p' => '42', 'cpage' => '2' ) );
+		$cpage3   = $hash_for( '/', array( 'p' => '42', 'cpage' => '3' ) );
+		$cat      = $hash_for( '/', array( 'cat' => '1' ) );
+		$catpage  = $hash_for( '/', array( 'cat' => '1', 'paged' => '2' ) );
+		$home     = $hash_for( '/', array() );
+
+		foreach ( array( $post, $cpage2, $cpage3, $cat, $catpage, $home ) as $hash ) {
+			file_put_contents( $this->path( $hash ), 'x' );
+		}
+
+		$purger = new Purger();
+		$purger->purge_urls( array( 'https://example.com/?p=42' ), $settings );
+
+		$this->assertFileDoesNotExist( $this->path( $post ) );
+		$this->assertFileDoesNotExist( $this->path( $cpage2 ) );
+		$this->assertFileDoesNotExist( $this->path( $cpage3 ) );
+		$this->assertFileExists( $this->path( $home ) );
+
+		$purger->purge_urls( array( 'https://example.com/?cat=1' ), $settings );
+		$this->assertFileDoesNotExist( $this->path( $cat ) );
+		$this->assertFileDoesNotExist( $this->path( $catpage ) );
+		$this->assertFileExists( $this->path( $home ) );
+	}
+
 	public function test_purge_url_removes_vary_siblings(): void {
 		$base     = sha1( 'https://example.com/hello-world/' );
 		$sibling  = $base . '.vary-' . sha1( 'mobile' ) . '.html';

@@ -842,7 +842,14 @@ final class Purger {
 	 * @return array<string,mixed>
 	 */
 	private function strip_query( array $env ): array {
-		$env['query'] = array();
+		// Drop only pagination/comment params (so ?p=42&cpage=2 falls back to
+		// ?p=42) — never wipe the whole query, or purging /?p=42 would also
+		// purge the homepage /.
+		$query = is_array( $env['query'] ?? null ) ? $env['query'] : array();
+		foreach ( array( 'paged', 'cpage', 'page' ) as $param ) {
+			unset( $query[ $param ] );
+		}
+		$env['query'] = $query;
 		return $env;
 	}
 
@@ -901,10 +908,12 @@ final class Purger {
 				continue;
 			}
 			// Bounded range: 2..100 keeps this deterministic and cheap.
+			$base_query = is_array( $env['query'] ?? null ) ? $env['query'] : array();
 			for ( $i = 2; $i <= 100; $i++ ) {
-				$candidate            = $env;
-				$candidate['query']   = array( $param => (string) $i );
-				$file                 = Vary::resolveFile( $settings, $candidate, $blog_id );
+				$candidate          = $env;
+				$candidate['query'] = $base_query;
+				$candidate['query'][ $param ] = (string) $i;
+				$file = Vary::resolveFile( $settings, $candidate, $blog_id );
 				if ( '' !== $file ) {
 					$files[ $file ] = true;
 				}
