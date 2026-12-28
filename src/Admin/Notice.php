@@ -138,6 +138,10 @@ final class Notice {
 				return __( 'Cosmic Cache could not write to wp-content. Cache is disabled.', 'cosmic-cache' );
 			case 'wp_config_readonly':
 				return __( 'Cosmic Cache could not add WP_CACHE to wp-config.php (not writable). The page cache is disabled until you add it manually.', 'cosmic-cache' );
+			case 'wp_cache_disabled':
+				return __( 'Cosmic Cache respects WP_CACHE defined as false in wp-config.php and did not modify it. Set it to true to enable the page cache.', 'cosmic-cache' );
+			case 'wp_config_symlink':
+				return __( 'Cosmic Cache will not modify a symlinked wp-config.php. Add define( \'WP_CACHE\', true ); manually to enable the page cache.', 'cosmic-cache' );
 			case 'config_write_failed':
 				return __( 'Cosmic Cache could not write its config file.', 'cosmic-cache' );
 			case 'advanced_cache_foreign':

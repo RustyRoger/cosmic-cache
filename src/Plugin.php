@@ -529,64 +529,208 @@ final class Plugin {
 	}
 
 	/**
-	 * Is WP_CACHE already defined as true in wp-config.php?
+	 * Locate wp-config.php, supporting the standard WordPress layout where it
+	 * can live one level above ABSPATH.
+	 *
+	 * @return string|null
+	 */
+	private function find_wp_config(): ?string {
+		if ( ! defined( 'ABSPATH' ) ) {
+			return null;
+		}
+		$base       = rtrim( ABSPATH, '/\\' );
+		$candidates = array(
+			$base . '/wp-config.php',
+			dirname( $base ) . '/wp-config.php',
+		);
+		foreach ( $candidates as $path ) {
+			if ( is_file( $path ) ) {
+				return $path;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Parse the active WP_CACHE define using PHP's tokenizer so comments and
+	 * strings can never be mistaken for a real define.
+	 *
+	 * @param string $contents wp-config.php contents.
+	 * @return string 'true'|'false'|'defined'|'absent'
+	 */
+	private function parse_wp_cache_state( string $contents ): string {
+		$tokens = @token_get_all( $contents );
+
+		$significant = array();
+		foreach ( $tokens as $token ) {
+			if ( is_array( $token ) && in_array( $token[0], array( T_WHITESPACE, T_COMMENT, T_DOC_COMMENT ), true ) ) {
+				continue;
+			}
+			$significant[] = $token;
+		}
+
+		$count = count( $significant );
+		for ( $i = 0; $i < $count; $i++ ) {
+			$token = $significant[ $i ];
+			if ( ! is_array( $token ) || T_STRING !== $token[0] || 'define' !== strtolower( $token[1] ) ) {
+				continue;
+			}
+			if ( ! isset( $significant[ $i + 1 ] ) || '(' !== $significant[ $i + 1 ] ) {
+				continue;
+			}
+			$name_token = $significant[ $i + 2 ] ?? null;
+			if ( ! is_array( $name_token ) || T_CONSTANT_ENCAPSED_STRING !== $name_token[0] ) {
+				continue;
+			}
+			if ( 'WP_CACHE' !== trim( $name_token[1], "'\"" ) ) {
+				continue;
+			}
+			if ( ! isset( $significant[ $i + 3 ] ) || ',' !== $significant[ $i + 3 ] ) {
+				continue;
+			}
+			$value = $significant[ $i + 4 ] ?? null;
+			if ( is_array( $value ) && T_STRING === $value[0] ) {
+				$literal = strtolower( $value[1] );
+				if ( 'true' === $literal ) {
+					return 'true';
+				}
+				if ( 'false' === $literal ) {
+					return 'false';
+				}
+			}
+			return 'defined';
+		}
+
+		return 'absent';
+	}
+
+	/**
+	 * Active WP_CACHE state in wp-config.php.
+	 *
+	 * @return string 'true'|'false'|'defined'|'absent'
+	 */
+	private function wp_cache_state(): string {
+		$config = $this->find_wp_config();
+		if ( null === $config ) {
+			return 'absent';
+		}
+		$contents = @file_get_contents( $config );
+		return false === $contents ? 'absent' : $this->parse_wp_cache_state( $contents );
+	}
+
+	/**
+	 * Is WP_CACHE already actively defined in wp-config.php?
 	 *
 	 * @return bool
 	 */
 	private function wp_cache_defined(): bool {
-		$config = ABSPATH . 'wp-config.php';
-		if ( ! is_file( $config ) ) {
-			return false;
-		}
-		$contents = (string) @file_get_contents( $config );
-		return (bool) preg_match( '/define\s*\(\s*[\'"]WP_CACHE[\'"]\s*,\s*true\s*\)\s*;/i', $contents );
+		$state = $this->wp_cache_state();
+		return 'true' === $state || 'defined' === $state;
 	}
 
 	/**
-	 * Add WP_CACHE to wp-config.php only if absent.
+	 * Write wp-config.php atomically, preserving permissions/ownership and
+	 * keeping an inert backup inside the guarded cache directory.
+	 *
+	 * @param string $path     wp-config.php path.
+	 * @param string $original Original contents.
+	 * @param string $updated  New contents.
+	 * @return bool
+	 */
+	private function write_wp_config( string $path, string $original, string $updated ): bool {
+		if ( $original === $updated ) {
+			return true;
+		}
+
+		if ( Config::ensureCacheDir() ) {
+			$backup = Config::cacheDir() . '/wp-config.php.cosmic.bak';
+			if ( false !== @file_put_contents( $backup, "<?php exit; ?>\n" . $original, LOCK_EX ) ) {
+				@chmod( $backup, 0600 );
+			}
+		}
+
+		$perms = @fileperms( $path );
+		$owner = @fileowner( $path );
+		$group = @filegroup( $path );
+
+		if ( ! Config::atomicWrite( $path, $updated ) ) {
+			return false;
+		}
+
+		if ( false !== $perms ) {
+			@chmod( $path, $perms & 0777 );
+		}
+		if ( false !== $owner ) {
+			@chown( $path, $owner );
+		}
+		if ( false !== $group ) {
+			@chgrp( $path, $group );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Add WP_CACHE to wp-config.php only if no active define exists. Respects
+	 * an operator-provided WP_CACHE=false and refuses symlinked configs.
 	 *
 	 * @return bool Whether Cosmic added it.
 	 */
 	private function enable_wp_cache(): bool {
-		if ( $this->wp_cache_defined() ) {
+		$config = $this->find_wp_config();
+		if ( null === $config || is_link( $config ) || ! is_writable( $config ) ) {
 			return false;
 		}
 
-		$config = ABSPATH . 'wp-config.php';
-		if ( ! is_file( $config ) || ! is_writable( $config ) ) {
+		$contents = @file_get_contents( $config );
+		if ( false === $contents ) {
+			return false;
+		}
+		if ( 'absent' !== $this->parse_wp_cache_state( $contents ) ) {
 			return false;
 		}
 
-		$contents = (string) @file_get_contents( $config );
-
-		// Insert right after the opening tag.
 		$insert = "define( 'WP_CACHE', true ); // Added by Cosmic Cache\n";
-		if ( preg_match( '/<\?php/', $contents, $m, PREG_OFFSET_CAPTURE ) ) {
-			$offset = (int) $m[0][1] + strlen( $m[0][0] );
-			$contents = substr( $contents, 0, $offset ) . "\n" . $insert . substr( $contents, $offset );
+
+		if ( preg_match( "/\/\*\s*That's all, stop editing!/i", $contents, $match, PREG_OFFSET_CAPTURE ) ) {
+			$offset  = (int) $match[0][1];
+			$updated = substr( $contents, 0, $offset ) . $insert . substr( $contents, $offset );
+		} elseif ( preg_match( '/<\?php\s*(declare\s*\([^;]*\)\s*;)?/i', $contents, $match, PREG_OFFSET_CAPTURE ) ) {
+			$offset  = (int) $match[0][1] + strlen( $match[0][0] );
+			$updated = substr( $contents, 0, $offset ) . "\n" . $insert . substr( $contents, $offset );
 		} else {
-			$contents = "<?php\n" . $insert . $contents;
+			$updated = "<?php\n" . $insert . $contents;
 		}
 
-		// Suppressed: an unwritable wp-config must surface as the
-		// wp_config_readonly admin notice, not as activation output.
-		return false !== @file_put_contents( $config, $contents, LOCK_EX );
+		return $this->write_wp_config( $config, $contents, $updated );
 	}
 
 	/**
 	 * Remove the WP_CACHE define added by Cosmic.
 	 *
-	 * @return void
+	 * @return bool Whether the config was changed.
 	 */
-	private function disable_wp_cache(): void {
-		$config = ABSPATH . 'wp-config.php';
-		if ( ! is_file( $config ) || ! is_writable( $config ) ) {
-			return;
+	private function disable_wp_cache(): bool {
+		$config = $this->find_wp_config();
+		if ( null === $config || is_link( $config ) || ! is_writable( $config ) ) {
+			return false;
 		}
 
-		$contents = (string) @file_get_contents( $config );
-		$contents = preg_replace( '/^\s*define\s*\(\s*[\'"]WP_CACHE[\'"]\s*,\s*true\s*\)\s*;\s*\/\/\s*Added by Cosmic Cache\s*$/m', '', $contents ) ?? $contents;
-		@file_put_contents( $config, $contents, LOCK_EX );
+		$contents = @file_get_contents( $config );
+		if ( false === $contents ) {
+			return false;
+		}
+
+		$updated = preg_replace(
+			'/^[ \t]*define\s*\(\s*[\'"]WP_CACHE[\'"]\s*,\s*true\s*\)\s*;\s*\/\/\s*Added by Cosmic Cache[ \t]*\r?\n?/m',
+			'',
+			$contents
+		);
+		if ( ! is_string( $updated ) || $updated === $contents ) {
+			return false;
+		}
+
+		return $this->write_wp_config( $config, $contents, $updated );
 	}
 
 	/**
