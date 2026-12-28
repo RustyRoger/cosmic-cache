@@ -172,6 +172,25 @@ class OptimizationTest extends TestCase {
 		$this->assertStringNotContainsString( 'ver=', $out );
 	}
 
+	public function test_cleanup_query_strings_preserve_html_entities_and_page_links(): void {
+		$html = '<link rel="stylesheet" href="https://example.com/a.css?ver=1&amp;foo=2">'
+			. '<link rel="stylesheet" href="https://example.com/b.css?ver=1&#038;bar=3">'
+			. '<link rel="canonical" href="https://example.com/page/?ver=2">'
+			. '<link rel="alternate" href="https://example.com/feed/?ver=3">'
+			. '<script src="https://cdn.other.test/x.js?ver=4"></script>';
+		$out  = ( new Cleanup() )->process( $html, $this->settings( array( 'remove_query_strings' => true ) ) );
+
+		// Entities in the remaining query string must stay valid.
+		$this->assertStringContainsString( 'https://example.com/a.css?foo=2"', $out );
+		$this->assertStringContainsString( 'https://example.com/b.css?bar=3"', $out );
+		$this->assertStringNotContainsString( '?amp;', $out );
+		$this->assertStringNotContainsString( '?#038;', $out );
+		// Page-level links and external scripts are untouched.
+		$this->assertStringContainsString( 'rel="canonical" href="https://example.com/page/?ver=2"', $out );
+		$this->assertStringContainsString( 'rel="alternate" href="https://example.com/feed/?ver=3"', $out );
+		$this->assertStringContainsString( 'https://cdn.other.test/x.js?ver=4', $out );
+	}
+
 	// --- DeferJS ---
 
 	public function test_defer_adds_defer_to_external_scripts(): void {

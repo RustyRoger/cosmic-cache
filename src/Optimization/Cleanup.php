@@ -88,32 +88,159 @@ final class Cleanup {
 	}
 
 	/**
-	 * Strip the WP assign_files ver query string from static asset URLs.
+	 * Strip the WP assign_files ver query string from local static asset URLs.
 	 *
-	 * Handles single- or double-quoted attribute values and preserves any
-	 * query params that follow the removed ver (e.g. `?ver=1&x=2` becomes
-	 * `?x=2`), instead of swallowing the rest of the attribute.
+	 * Only `<script src>` and asset `<link>` tags are touched; page links such
+	 * as canonical/next/alternate keep their URL intact. HTML entities in the
+	 * query string (`&amp;`, `&#038;`) are preserved because the query is split
+	 * on the raw separators instead of decoded and re-encoded (OP-9).
 	 *
 	 * @param string $html
 	 * @return string
 	 */
 	private function remove_query_strings( string $html ): string {
 		return preg_replace_callback(
-			'#<(script|link)\b[^>]*?\b(src|href)\s*=\s*(["\'])(.*?)\3#i',
-			static function ( $m ) {
-				if ( ! preg_match( '/[?&]ver=/i', $m[4] ) ) {
+			'#<(link|script)\b([^>]*)>#i',
+			function ( $m ) {
+				$tag_name = strtolower( $m[1] );
+				$attrs    = $m[2];
+				$parsed   = HtmlAttributes::parse( $attrs );
+
+				if ( 'link' === $tag_name ) {
+					if ( ! self::is_asset_link( $parsed ) ) {
+						return $m[0];
+					}
+					$entry = self::find_attr( $parsed, 'href' );
+				} else {
+					$entry = self::find_attr( $parsed, 'src' );
+					if ( null === $entry ) {
+						return $m[0];
+					}
+				}
+
+				if ( null === $entry || null === $entry['value'] || null === $entry['value_start'] || null === $entry['value_end'] ) {
 					return $m[0];
 				}
 
-				$value = preg_replace( '/[?&]ver=[^&"\']*/i', '', $m[4] ) ?? $m[4];
-				// A leading `?ver` param leaves the next one glued on with `&`.
-				$value = preg_replace( '/^([^?]*?)&/', '$1?', $value ) ?? $value;
+				$raw    = (string) $entry['value'];
+				$decoded = html_entity_decode( $raw, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+				if ( ! $this->is_local_asset_url( $decoded ) ) {
+					return $m[0];
+				}
 
-				// Drop the original value AND its closing quote; keep the quotes
-				// consistent for single- or double-quoted attributes.
-				return substr( $m[0], 0, -( strlen( $m[4] ) + strlen( $m[3] ) ) ) . $value . $m[3];
+				$stripped = self::strip_ver( $raw );
+				if ( $stripped === $raw ) {
+					return $m[0];
+				}
+
+				return '<' . $m[1] . substr( $attrs, 0, (int) $entry['value_start'] ) . $stripped . substr( $attrs, (int) $entry['value_end'] ) . '>';
 			},
 			$html
 		) ?? $html;
+	}
+
+	/**
+	 * Is this a script/link whose `ver` query may be stripped?
+	 *
+	 * @param array<int,array<string,mixed>> $parsed
+	 * @return bool
+	 */
+	private static function is_asset_link( array $parsed ): bool {
+		$rel = HtmlAttributes::get( $parsed, 'rel' );
+		if ( null === $rel ) {
+			return false;
+		}
+		$tokens  = preg_split( '/\s+/', strtolower( trim( html_entity_decode( $rel, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) ) ) ?: array();
+		$allowed = array( 'stylesheet', 'icon', 'shortcut', 'apple-touch-icon', 'mask-icon', 'preload', 'prefetch', 'modulepreload', 'manifest', 'dns-prefetch', 'preconnect' );
+		return array() !== array_intersect( $tokens, $allowed );
+	}
+
+	/**
+	 * Find a parsed attribute entry by name.
+	 *
+	 * @param array<int,array<string,mixed>> $parsed
+	 * @param string                         $name
+	 * @return array<string,mixed>|null
+	 */
+	private static function find_attr( array $parsed, string $name ): ?array {
+		foreach ( $parsed as $entry ) {
+			if ( $name === $entry['name'] ) {
+				return $entry;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Only rewrite same-site (or relative) asset URLs; never external hosts.
+	 *
+	 * @param string $url Decoded URL.
+	 * @return bool
+	 */
+	private function is_local_asset_url( string $url ): bool {
+		if ( 0 === strpos( $url, 'data:' ) ) {
+			return false;
+		}
+		$host = parse_url( $url, PHP_URL_HOST );
+		if ( null === $host || '' === (string) $host ) {
+			return true; // Relative URL.
+		}
+		$home_host = function_exists( 'home_url' ) ? (string) parse_url( (string) home_url( '/' ), PHP_URL_HOST ) : '';
+		return '' !== $home_host && strtolower( (string) $host ) === strtolower( $home_host );
+	}
+
+	/**
+	 * Remove the `ver` query parameter while preserving raw HTML separators.
+	 *
+	 * @param string $raw Raw attribute value (may contain &amp; / &#038;).
+	 * @return string
+	 */
+	private static function strip_ver( string $raw ): string {
+		$qpos = strpos( $raw, '?' );
+		if ( false === $qpos ) {
+			return $raw;
+		}
+		$base = substr( $raw, 0, $qpos );
+		$rest = substr( $raw, $qpos + 1 );
+		$frag = '';
+		// A literal `#` starts the fragment, but `&#038;` is an HTML entity.
+		if ( preg_match( '/#(?![0-9]+;)/', $rest, $fm, PREG_OFFSET_CAPTURE ) ) {
+			$fpos = (int) $fm[0][1];
+			$frag = substr( $rest, $fpos );
+			$rest = substr( $rest, 0, $fpos );
+		}
+
+		$parts = preg_split( '/(&amp;|&#0*38;|&)/i', $rest, -1, PREG_SPLIT_DELIM_CAPTURE );
+		if ( ! is_array( $parts ) ) {
+			return $raw;
+		}
+
+		$params   = array();
+		$sep      = '&';
+		$seen_sep = false;
+		foreach ( $parts as $idx => $token ) {
+			if ( 1 === $idx % 2 ) {
+				if ( ! $seen_sep ) {
+					$sep      = $token;
+					$seen_sep = true;
+				}
+				continue;
+			}
+			if ( '' === $token ) {
+				continue;
+			}
+			$decoded = html_entity_decode( $token, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+			$eq      = strpos( $decoded, '=' );
+			$key     = strtolower( trim( false === $eq ? $decoded : substr( $decoded, 0, $eq ) ) );
+			if ( 'ver' === $key ) {
+				continue;
+			}
+			$params[] = $token;
+		}
+
+		if ( ! $params ) {
+			return $base . $frag;
+		}
+		return $base . '?' . implode( $sep, $params ) . $frag;
 	}
 }
