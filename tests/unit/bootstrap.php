@@ -135,11 +135,55 @@ if ( ! function_exists( 'GLOBALS_filters_clear' ) ) {
 }
 
 if ( ! function_exists( 'add_action' ) ) {
-	function add_action() {}
+	function add_action( $tag, $callback, $priority = 10, $accepted_args = 1 ) {
+		$store = &GLOBALS_actions_store();
+		$store[ $tag ][] = array(
+			'callback'      => $callback,
+			'priority'      => (int) $priority,
+			'accepted_args' => (int) $accepted_args,
+		);
+	}
 }
 
 if ( ! function_exists( 'do_action' ) ) {
-	function do_action() {}
+	function do_action( $tag, ...$args ) {
+		$store = GLOBALS_actions_store();
+		$hooks = $store[ $tag ] ?? array();
+		usort(
+			$hooks,
+			static function ( $a, $b ) {
+				return $a['priority'] <=> $b['priority'];
+			}
+		);
+		foreach ( $hooks as $hook ) {
+			call_user_func_array( $hook['callback'], array_slice( $args, 0, max( 0, $hook['accepted_args'] ) ) );
+		}
+	}
+}
+
+if ( ! function_exists( 'did_action' ) ) {
+	function did_action( $tag ) {
+		return (int) ( $GLOBALS['cosmic_test_did_action'][ $tag ] ?? 0 );
+	}
+}
+
+if ( ! function_exists( 'GLOBALS_actions_store' ) ) {
+	/**
+	 * Action storage in function-static state (same rationale as filters).
+	 *
+	 * @return array<string,array>
+	 */
+	function &GLOBALS_actions_store() {
+		static $actions = array();
+		return $actions;
+	}
+}
+
+if ( ! function_exists( 'GLOBALS_actions_clear' ) ) {
+	function GLOBALS_actions_clear() {
+		$store = &GLOBALS_actions_store();
+		$store = array();
+	}
 }
 
 if ( ! function_exists( 'is_admin' ) ) {
@@ -157,6 +201,18 @@ if ( ! function_exists( 'wp_installing' ) ) {
 if ( ! function_exists( 'current_user_can' ) ) {
 	function current_user_can( $cap ) {
 		return (bool) ( $GLOBALS['cosmic_test_user_can'] ?? true );
+	}
+}
+
+if ( ! function_exists( 'load_plugin_textdomain' ) ) {
+	function load_plugin_textdomain( $domain, $deprecated = false, $plugin_rel_path = false ) {
+		return true;
+	}
+}
+
+if ( ! function_exists( 'plugin_basename' ) ) {
+	function plugin_basename( $file ) {
+		return basename( (string) $file );
 	}
 }
 
@@ -189,7 +245,19 @@ if ( ! function_exists( 'get_option' ) ) {
 
 if ( ! function_exists( 'update_option' ) ) {
 	function update_option( $option, $value, $autoload = null ) {
+		$store  = isset( $GLOBALS['cosmic_test_options'] ) ? $GLOBALS['cosmic_test_options'] : array();
+		$exists = array_key_exists( $option, $store );
+		$old    = $exists ? $store[ $option ] : null;
+		if ( $exists && $old === $value ) {
+			return false;
+		}
 		$GLOBALS['cosmic_test_options'][ $option ] = $value;
+		if ( $exists ) {
+			do_action( "update_option_{$option}", $old, $value, $option );
+		} else {
+			do_action( "add_option_{$option}", $option, $value );
+			do_action( 'added_option', $option, $value );
+		}
 		return true;
 	}
 }

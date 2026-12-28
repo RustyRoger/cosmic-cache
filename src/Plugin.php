@@ -40,6 +40,13 @@ final class Plugin {
 	private $purger;
 
 	/**
+	 * Reentrancy guard for option-save side effects.
+	 *
+	 * @var bool
+	 */
+	private $syncing_settings = false;
+
+	/**
 	 * Get the singleton.
 	 *
 	 * @return Plugin
@@ -155,6 +162,11 @@ final class Plugin {
 		$this->page_cache = new Cache\PageCache();
 		$this->purger     = new Cache\Purger();
 
+		// Settings lifecycle must run in every context (admin, WP-CLI, cron,
+		// REST, scripts), not only when the admin page happens to be loaded.
+		add_action( 'add_option_' . Config::OPTION_KEY, array( $this, 'on_option_added' ), 10, 2 );
+		add_action( 'update_option_' . Config::OPTION_KEY, array( $this, 'on_option_updated' ), 10, 3 );
+
 		// Invalidation hooks must reach every save path: admin, cron, CLI,
 		// REST (block editor), XML-RPC and the front end (e.g. comment posts).
 		// The hooks only fire on the underlying events and are no-ops on an
@@ -185,26 +197,148 @@ final class Plugin {
 	}
 
 	/**
-	 * Schedule preload cron when enabled.
+	 * Settings option first created (add_option_*): run the same lifecycle as
+	 * an update, with defaults as the previous value.
 	 *
+	 * @param string $option
+	 * @param mixed  $value
 	 * @return void
 	 */
-	private function schedule_cron(): void {
-		$settings = Config::runtime();
-		$interval = max( 60, (int) $settings['preload_interval'] );
+	public function on_option_added( $option, $value ): void {
+		$this->sync_settings( Config::defaults(), is_array( $value ) ? $value : array() );
+	}
+
+	/**
+	 * Settings option updated (update_option_*): compile + synchronize every
+	 * derived artifact and invalidate what changed.
+	 *
+	 * @param mixed  $old_value
+	 * @param mixed  $value
+	 * @param string $option
+	 * @return void
+	 */
+	public function on_option_updated( $old_value, $value, $option ): void {
+		$this->sync_settings(
+			is_array( $old_value ) ? $old_value : array(),
+			is_array( $value ) ? $value : array()
+		);
+	}
+
+	/**
+	 * Compile + synchronize all settings side effects. Safe to call in
+	 * non-admin contexts (WP-CLI, cron, scripts) and reentrancy-guarded.
+	 *
+	 * @param array<string,mixed> $old Previous raw option value.
+	 * @param array<string,mixed> $new New raw option value.
+	 * @return bool Whether the runtime config was written.
+	 */
+	public function sync_settings( array $old, array $new ): bool {
+		if ( $this->syncing_settings ) {
+			return false;
+		}
+		$this->syncing_settings = true;
+
+		try {
+			$settings = Config::load();
+			$compiled = Config::compile();
+			if ( ! $compiled ) {
+				set_transient( 'cosmic_cache_notice', 'config_write_failed', 300 );
+			}
+
+			// Browser-caching block follows the effective enabled flag.
+			if ( ! empty( $settings['enabled'] ) ) {
+				Config::installBrowserCache();
+			} else {
+				Config::removeBrowserCache();
+			}
+
+			$changed = false;
+			foreach ( Admin\SettingsPage::html_purge_keys() as $key ) {
+				if ( $this->setting_changed( $key, $old, $new ) ) {
+					$changed = true;
+					break;
+				}
+			}
+			if ( $changed && self::booted() ) {
+				$this->purger->purge_all();
+			}
+
+			// Fresh critical CSS pasted: clear stale flag and record provenance.
+			$critical_changed = false;
+			foreach ( Admin\SettingsPage::critical_keys() as $key ) {
+				if ( $this->setting_changed( $key, $old, $new ) ) {
+					$critical_changed = true;
+					break;
+				}
+			}
+			if ( $critical_changed ) {
+				Optimization\CriticalCSS::clearStale();
+				Optimization\CriticalCSS::recordMeta( (string) ( $settings['critical_css'] ?? '' ) );
+			}
+
+			// Object-cache drop-in lifecycle.
+			ObjectCache\DropInGenerator::generate( $settings );
+
+			// Preload cron (reschedule when its interval changes).
+			$interval_changed = $this->setting_changed( 'preload_interval', $old, $new );
+			$this->sync_preload_cron( $settings, $interval_changed );
+
+			return $compiled;
+		} finally {
+			$this->syncing_settings = false;
+		}
+	}
+
+	/**
+	 * Compare a setting key, falling back to its default when absent.
+	 *
+	 * @param string              $key
+	 * @param array<string,mixed> $old
+	 * @param array<string,mixed> $new
+	 * @return bool
+	 */
+	private function setting_changed( string $key, array $old, array $new ): bool {
+		$defaults = Config::defaults();
+		$old_val  = array_key_exists( $key, $old ) ? $old[ $key ] : ( $defaults[ $key ] ?? null );
+		$new_val  = array_key_exists( $key, $new ) ? $new[ $key ] : ( $defaults[ $key ] ?? null );
+		return $old_val !== $new_val;
+	}
+
+	/**
+	 * Keep the preload cron event aligned with the settings.
+	 *
+	 * @param array<string,mixed> $settings
+	 * @param bool                $reschedule Force a new timestamp/interval.
+	 * @return void
+	 */
+	private function sync_preload_cron( array $settings, bool $reschedule = false ): void {
+		$interval = max( 60, (int) ( $settings['preload_interval'] ?? 86400 ) );
 
 		if ( ! empty( $settings['preload_enabled'] ) ) {
-			if ( ! wp_next_scheduled( 'cosmic_cache_preload' ) ) {
+			if ( ! wp_next_scheduled( 'cosmic_cache_preload' ) || $reschedule ) {
+				if ( wp_next_scheduled( 'cosmic_cache_preload' ) ) {
+					wp_clear_scheduled_hook( 'cosmic_cache_preload' );
+				}
 				wp_schedule_event( time() + $interval, 'cosmic_preload_cron', 'cosmic_cache_preload' );
 			}
 		} elseif ( wp_next_scheduled( 'cosmic_cache_preload' ) ) {
 			wp_clear_scheduled_hook( 'cosmic_cache_preload' );
 		}
+	}
 
-		// Ensure the custom interval is registered.
+	/**
+	 * Schedule preload cron when enabled.
+	 *
+	 * @return void
+	 */
+	private function schedule_cron(): void {
+		// Register the custom interval before scheduling, and resolve it
+		// dynamically so a changed setting takes effect without a reload.
 		add_filter(
 			'cron_schedules',
-			static function ( $schedules ) use ( $interval ) {
+			static function ( $schedules ) {
+				$current = Config::runtime();
+				$interval = max( 60, (int) $current['preload_interval'] );
 				$schedules['cosmic_preload_cron'] = array(
 					'interval' => $interval,
 					'display'  => __( 'Cosmic Cache preload', 'cosmic-cache' ),
@@ -212,6 +346,8 @@ final class Plugin {
 				return $schedules;
 			}
 		);
+
+		$this->sync_preload_cron( Config::runtime() );
 	}
 
 	/**

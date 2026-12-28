@@ -239,11 +239,31 @@ final class Config {
 	 */
 	public static function save( array $settings ): bool {
 		$clean = self::sanitize( $settings );
-		if ( function_exists( 'update_option' ) ) {
-			update_option( self::OPTION_KEY, $clean, true );
+
+		$has_get_option = function_exists( 'get_option' );
+		$old_raw        = $has_get_option ? get_option( self::OPTION_KEY, null ) : null;
+
+		// Compile first: if the runtime config cannot be written, leave the
+		// stored option untouched so option and hot-path config never diverge.
+		if ( ! self::compile( $clean ) ) {
+			return false;
 		}
 
-		return self::compile( $clean );
+		if ( function_exists( 'update_option' ) ) {
+			$updated = update_option( self::OPTION_KEY, $clean, true );
+			if ( ! $updated && $has_get_option && get_option( self::OPTION_KEY, null ) !== $clean ) {
+				// update_option() failed without persisting the new value:
+				// restore the compiled config to the previous option state.
+				if ( is_array( $old_raw ) ) {
+					self::compile( $old_raw );
+				} else {
+					self::compile();
+				}
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/**

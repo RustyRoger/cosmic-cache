@@ -13,7 +13,6 @@ declare( strict_types=1 );
 namespace CosmicCache\Admin;
 
 use CosmicCache\Config;
-use CosmicCache\Optimization\CriticalCSS;
 
 final class SettingsPage {
 
@@ -33,7 +32,6 @@ final class SettingsPage {
 	public function __construct() {
 		add_action( 'admin_menu', array( $this, 'register_menu' ) );
 		add_action( 'admin_init', array( $this, 'register_settings' ) );
-		add_action( 'update_option_' . Config::OPTION_KEY, array( $this, 'after_save' ), 10, 3 );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 	}
 
@@ -115,7 +113,8 @@ final class SettingsPage {
 	}
 
 	/**
-	 * Post-save: compile config, purge on cache-relevant changes, sync drop-ins.
+	 * Post-save compatibility wrapper: lifecycle side effects now live in
+	 * Plugin::sync_settings() and are registered for every context.
 	 *
 	 * @param mixed $old_value
 	 * @param mixed $value
@@ -123,63 +122,10 @@ final class SettingsPage {
 	 * @return void
 	 */
 	public function after_save( $old_value, $value, $option ): void {
-		// The update_option_ hook can fire from any context that writes the
-		// option; only admins may trigger compile/purge side effects here.
-		if ( ! current_user_can( 'manage_options' ) ) {
-			return;
-		}
-
-		$new = is_array( $value ) ? $value : array();
-		$old = is_array( $old_value ) ? $old_value : array();
-
-		Config::compile( $new );
-
-		// Browser-caching block follows the enabled flag.
-		if ( ! empty( $new['enabled'] ) ) {
-			Config::installBrowserCache();
-		} else {
-			Config::removeBrowserCache();
-		}
-
-		$changed = false;
-		foreach ( self::html_purge_keys() as $key ) {
-			if ( ( $old[ $key ] ?? null ) !== ( $new[ $key ] ?? null ) ) {
-				$changed = true;
-				break;
-			}
-		}
-
-		if ( $changed ) {
-			\CosmicCache\Plugin::instance()->purger()->purge_all();
-		}
-
-		// Fresh critical CSS pasted: the snippet is current again — clear the
-		// stale flag and record provenance for the Optimization tab display.
-		$critical_changed = false;
-		foreach ( self::critical_keys() as $key ) {
-			if ( ( $old[ $key ] ?? null ) !== ( $new[ $key ] ?? null ) ) {
-				$critical_changed = true;
-				break;
-			}
-		}
-
-		if ( $critical_changed ) {
-			CriticalCSS::clearStale();
-			CriticalCSS::recordMeta( (string) ( $new['critical_css'] ?? '' ) );
-		}
-
-		// Object-cache drop-in lifecycle.
-		\CosmicCache\ObjectCache\DropInGenerator::generate( $new );
-
-		// Preload cron.
-		$interval = max( 60, (int) ( $new['preload_interval'] ?? 86400 ) );
-		if ( ! empty( $new['preload_enabled'] ) ) {
-			if ( ! wp_next_scheduled( 'cosmic_cache_preload' ) ) {
-				wp_schedule_event( time() + $interval, 'cosmic_preload_cron', 'cosmic_cache_preload' );
-			}
-		} elseif ( wp_next_scheduled( 'cosmic_cache_preload' ) ) {
-			wp_clear_scheduled_hook( 'cosmic_cache_preload' );
-		}
+		\CosmicCache\Plugin::instance()->sync_settings(
+			is_array( $old_value ) ? $old_value : array(),
+			is_array( $value ) ? $value : array()
+		);
 	}
 
 	public function enqueue_assets( string $hook ): void {
