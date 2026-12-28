@@ -168,7 +168,6 @@ final class PageCache {
 		$html = apply_filters( 'cosmic_cache_html_stage_criticalcss', $html, $settings );
 		$html = apply_filters( 'cosmic_cache_html_stage_minify', $html, $settings );
 		$html = apply_filters( 'cosmic_cache_html_stage_defer', $html, $settings );
-		$html = apply_filters( 'cosmic_cache_html_stage_delayjs', $html, $settings );
 		$html = apply_filters( 'cosmic_cache_html_stage_lazyload', $html, $settings );
 		$html = apply_filters( 'cosmic_cache_html_stage_cdn', $html, $settings );
 

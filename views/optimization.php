@@ -17,14 +17,10 @@ require __DIR__ . '/field-helpers.php';
 </div>
 <table class="form-table" role="presentation">
 	<?php
-	cosmic_field_checkbox( 'minify_html', __( 'Minify HTML', 'cosmic-cache' ), __( 'Strip plain comments and collapse whitespace between tags. Off by default; never touches text-node whitespace.', 'cosmic-cache' ), $settings );
-	cosmic_field_checkbox( 'minify_css', __( 'Minify CSS', 'cosmic-cache' ), __( 'Strip comments and whitespace from stylesheet content (requires Minify HTML).', 'cosmic-cache' ), $settings );
-	cosmic_field_checkbox( 'minify_js', __( 'Minify JS', 'cosmic-cache' ), __( 'Strip comments from inline scripts (requires Minify HTML).', 'cosmic-cache' ), $settings );
+	cosmic_field_checkbox( 'minify_html', __( 'Minify HTML', 'cosmic-cache' ), __( 'Strip plain comments and collapse whitespace between tags to a single space. Off by default; never touches text-node or attribute whitespace.', 'cosmic-cache' ), $settings );
 	cosmic_field_checkbox( 'combine_css', __( 'Combine CSS', 'cosmic-cache' ), __( 'Merge same-directory stylesheets into one cached file — fewer requests, but can break order-dependent rules. Test on staging.', 'cosmic-cache' ), $settings );
 	cosmic_field_checkbox( 'combine_js', __( 'Combine JS', 'cosmic-cache' ), __( 'Merge same-directory local scripts into one cached file. Test on staging — execution order can break inline dependencies.', 'cosmic-cache' ), $settings );
-	cosmic_field_checkbox( 'defer_js', __( 'Defer JavaScript', 'cosmic-cache' ), __( 'Add defer to eligible scripts to remove render-blocking. JSON-LD/JSON scripts are never touched.', 'cosmic-cache' ), $settings );
-	cosmic_field_checkbox( 'delay_js', __( 'Delay JavaScript until interaction', 'cosmic-cache' ), __( 'Experimental. Non-critical scripts load only after the visitor scrolls or clicks (3s timeout fallback). Handles in defer_exclude / delay_js_exclude always load normally. Can break scripts that must run early — test on staging.', 'cosmic-cache' ), $settings );
-	cosmic_field_textarea_list( 'delay_js_exclude', __( 'Delay JS excludes', 'cosmic-cache' ), __( 'Handles or patterns never delayed. One per line.', 'cosmic-cache' ), $settings );
+	cosmic_field_checkbox( 'defer_js', __( 'Defer JavaScript', 'cosmic-cache' ), __( 'Add defer to eligible external scripts when it cannot change execution order. JSON-LD/JSON scripts are never touched.', 'cosmic-cache' ), $settings );
 	cosmic_field_checkbox( 'critical_css_enabled', __( 'Inline critical CSS', 'cosmic-cache' ), __( 'Experimental. Inline your above-the-fold CSS and load remaining stylesheets asynchronously (non-render-blocking). Can cause FOUC — test on staging.', 'cosmic-cache' ), $settings );
 	cosmic_field_textarea( 'critical_css', __( 'Critical CSS', 'cosmic-cache' ), __( 'Paste the above-the-fold CSS here — the rules a browser needs before first paint. Everything outside it loads after. Empty disables the feature.', 'cosmic-cache' ), $settings );
 	cosmic_field_textarea_list( 'critical_css_exclude', __( 'Critical CSS excludes', 'cosmic-cache' ), __( 'Stylesheets never loaded asynchronously (kept render-blocking). One per line.', 'cosmic-cache' ), $settings );

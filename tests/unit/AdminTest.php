@@ -55,9 +55,8 @@ class AdminTest extends TestCase {
 		// back to defaults and get wiped on every save.
 		$stored = Config::sanitize( array(
 			'lazyload'    => true,
-			'minify_css'  => true,
-			'minify_js'   => false,
 			'combine_css' => true,
+			'defer_js'    => true,
 		) );
 		$GLOBALS['cosmic_test_options'] = array();
 		update_option( Config::OPTION_KEY, $stored );
@@ -72,9 +71,8 @@ class AdminTest extends TestCase {
 		) );
 
 		$this->assertTrue( $out['lazyload'] );
-		$this->assertTrue( $out['minify_css'] );
-		$this->assertFalse( $out['minify_js'] );
 		$this->assertTrue( $out['combine_css'] );
+		$this->assertTrue( $out['defer_js'] );
 		$this->assertTrue( $out['enabled'] );
 		$this->assertSame( 3600, $out['ttl'] );
 	}
@@ -126,10 +124,9 @@ class AdminTest extends TestCase {
 
 		// Whole optimization pipeline + CDN rewrite alter stored bytes too.
 		foreach ( array(
-			'minify_html', 'minify_css', 'minify_js',
+			'minify_html',
 			'combine_css', 'combine_js',
 			'defer_js', 'defer_exclude',
-			'delay_js', 'delay_js_exclude',
 			'critical_css_enabled', 'critical_css', 'critical_css_exclude',
 			'exclude_css', 'exclude_js',
 			'lazyload', 'lazyload_iframes',

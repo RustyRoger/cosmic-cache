@@ -58,7 +58,7 @@ add_filter( "the_content", function ( $content ) {
 } );
 PHPEOF'
 W option update cosmic_cache_settings \
-  '{"enabled":true,"minify_html":true,"minify_css":true,"minify_js":true,"defer_js":true,"lazyload":true,"cdn_url":"https://cdn.example.com"}' \
+  '{"enabled":true,"minify_html":true,"defer_js":true,"lazyload":true,"cdn_url":"https://cdn.example.com"}' \
   --format=json >/dev/null
 W eval 'CosmicCache\Config::compile();'
 
@@ -67,8 +67,8 @@ html=$(curl -s "$page_url")
 echo "$html" | grep -q 'loading="lazy"' && echo "lazyload OK" || { echo "lazyload FAILED"; exit 1; }
 echo "$html" | grep -q 'cdn.example.com' && echo "cdn rewrite OK" || { echo "cdn FAILED"; exit 1; }
 echo "$html" | grep -q 'defer' && echo "defer OK" || { echo "defer FAILED"; exit 1; }
-echo "$html" | grep -q '\.demo{color:red}' && echo "minify OK" || { echo "minify FAILED"; exit 1; }
-echo "$html" | grep -q 'var a = 1;' && echo "minify js OK" || { echo "minify js FAILED"; exit 1; }
+echo "$html" | grep -q 'color: red;' && echo "minify OK (style preserved)" || { echo "minify FAILED"; exit 1; }
+echo "$html" | grep -q 'var a = 1;' && echo "script preserved OK" || { echo "script preserve FAILED"; exit 1; }
 
 W post delete "$WP_ID" --force >/dev/null 2>&1 || true
 PE 'rm -rf /var/www/html/wp-content/mu-plugins'

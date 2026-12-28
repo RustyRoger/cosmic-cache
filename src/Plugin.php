@@ -477,7 +477,6 @@ final class Plugin {
 		$critical  = new Optimization\CriticalCSS();
 		$minify    = new Optimization\Minify();
 		$defer     = new Optimization\DeferJS();
-		$delay     = new Optimization\DelayJS();
 		$lazyload  = new Optimization\LazyLoad();
 		$cdn       = new Cdn\Cdn();
 
@@ -486,7 +485,6 @@ final class Plugin {
 		add_filter( 'cosmic_cache_html_stage_criticalcss', array( $critical, 'process' ), 10, 2 );
 		add_filter( 'cosmic_cache_html_stage_minify', array( $minify, 'process' ), 10, 2 );
 		add_filter( 'cosmic_cache_html_stage_defer', array( $defer, 'process' ), 10, 2 );
-		add_filter( 'cosmic_cache_html_stage_delayjs', array( $delay, 'process' ), 10, 2 );
 		add_filter( 'cosmic_cache_html_stage_lazyload', array( $lazyload, 'process' ), 10, 2 );
 		add_filter( 'cosmic_cache_html_stage_cdn', array( $cdn, 'process' ), 10, 2 );
 	}

@@ -110,13 +110,9 @@ final class Config {
 
 			// Optimization.
 			'minify_html'           => false,
-			'minify_css'            => false,
-			'minify_js'             => false,
 			'combine_css'           => false,
 			'combine_js'            => false,
 			'defer_js'              => false,
-			'delay_js'              => false,
-			'delay_js_exclude'      => array(),
 			'critical_css_enabled'  => false,
 			'critical_css'          => '',
 			'critical_css_exclude'  => array(),

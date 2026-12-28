@@ -11,7 +11,6 @@ use CosmicCache\Optimization\Cleanup;
 use CosmicCache\Optimization\Combine;
 use CosmicCache\Optimization\CriticalCSS;
 use CosmicCache\Optimization\DeferJS;
-use CosmicCache\Optimization\DelayJS;
 use CosmicCache\Optimization\LazyLoad;
 use CosmicCache\Optimization\Minify;
 use PHPUnit\Framework\TestCase;
@@ -25,12 +24,8 @@ class OptimizationTest extends TestCase {
 				'remove_emoji'         => false,
 				'dns_prefetch'         => array(),
 				'remove_query_strings' => false,
-				'minify_css'           => false,
-				'minify_js'            => false,
 				'defer_js'             => false,
 				'defer_exclude'        => array(),
-				'delay_js'             => false,
-				'delay_js_exclude'     => array(),
 				'critical_css_enabled' => false,
 				'critical_css'         => '',
 				'critical_css_exclude' => array(),
@@ -59,7 +54,9 @@ class OptimizationTest extends TestCase {
 
 		$this->assertStringContainsString( '<pre>  keep   me   </pre>', $min );
 		$this->assertStringContainsString( '<textarea> line', $min );
-		$this->assertStringContainsString( '<p> a </p>', $min );
+		// Text-node whitespace is preserved verbatim (OP-5).
+		$this->assertStringContainsString( '<p>   a   </p>', $min );
+		$this->assertStringContainsString( '<p>  b </p>', $min );
 	}
 
 	public function test_minify_never_merges_visible_words(): void {
@@ -68,6 +65,39 @@ class OptimizationTest extends TestCase {
 		$this->assertStringContainsString( 'Contact <a href="/x">us</a> today. Total: 5.</p>', $min );
 		$this->assertStringNotContainsString( 'Contact<a', $min );
 		$this->assertStringNotContainsString( 'us</a>today', $min );
+	}
+
+	public function test_minify_keeps_inline_separation_between_tags(): void {
+		$html = '<p><a href="/a">foo</a> <a href="/b">bar</a></p>'
+			. "<div>\n  <span>x</span>\n  <span>y</span>\n</div>";
+		$min  = ( new Minify() )->process( $html, $this->minify_settings() );
+
+		$this->assertStringContainsString( '<a href="/a">foo</a> <a href="/b">bar</a>', $min );
+		$this->assertStringNotContainsString( '</a><a', $min );
+		$this->assertStringContainsString( '<span>x</span> <span>y</span>', $min );
+	}
+
+	public function test_minify_preserves_attribute_and_preformatted_text_whitespace(): void {
+		$html = '<div title="a  b" style="white-space:pre">a   b</div>'
+			. '<p data-x="1   2">keep&nbsp;  me</p>';
+		$min  = ( new Minify() )->process( $html, $this->minify_settings() );
+
+		$this->assertSame( $html, $min );
+	}
+
+	public function test_minify_leaves_style_and_script_verbatim(): void {
+		// OP-1/OP-6: CSS/JS minification is removed; legacy setting keys must
+		// not risk corrupting valid styles or scripts.
+		$html = '<style>.parent :hover{color:red/*! license */}</style>'
+			. '<script>// don\'t do this' . "\n" . 'var r = /[/*]/; var x = 1; /* c */</script>';
+		$min  = ( new Minify() )->process(
+			$html,
+			$this->settings( array( 'minify_html' => true, 'minify_css' => true, 'minify_js' => true ) )
+		);
+
+		$this->assertStringContainsString( '.parent :hover{color:red/*! license */}', $min );
+		$this->assertStringContainsString( '// don\'t do this', $min );
+		$this->assertStringContainsString( '/[/*]/', $min );
 	}
 
 	public function test_minify_preserves_meaningful_comments(): void {
@@ -96,34 +126,6 @@ class OptimizationTest extends TestCase {
 		$html = "<!--[if IE]><p>IE</p><![endif]--><p>ok</p>";
 		$min  = ( new Minify() )->process( $html, $this->minify_settings() );
 		$this->assertStringContainsString( '<!--[if IE]><p>IE</p><![endif]-->', $min );
-	}
-
-	public function test_minify_css_preserves_calc(): void {
-		$css = ".a{width:calc(100% + 10px);margin:0}";
-		$this->assertStringContainsString( 'calc(100% + 10px)', Minify::minify_css( $css ) );
-	}
-
-	public function test_minify_js_never_merges_operators_or_breaks_asi(): void {
-		$js = "var a = 1 + +b;\nvar r = /^ +$/;\nreturn\n{ x: 1 };";
-		$this->assertStringContainsString( '1 + +b', Minify::minify_js( $js ) );
-		$this->assertStringContainsString( '/^ +$/', Minify::minify_js( $js ) );
-		$this->assertStringContainsString( "return\n{ x: 1 };", Minify::minify_js( $js ) );
-	}
-
-	public function test_minify_css_preserves_media_and_strings(): void {
-		$css  = "@media (max-width: 600px) { .a { content: 'x y'; } } /* comment */ .b { color: red; }";
-		$min  = Minify::minify_css( $css );
-
-		$this->assertStringContainsString( '@media (max-width:600px){.a{content:\'x y\'}}', $min );
-		$this->assertStringNotContainsString( 'comment', $min );
-		$this->assertStringContainsString( '.b{color:red}', $min );
-	}
-
-	public function test_minify_js_preserves_strings(): void {
-		$js  = "var a = 'hello // world'; // comment\nvar b = 1 + 1;";
-		$min = Minify::minify_js( $js );
-		$this->assertStringNotContainsString( 'comment', $min );
-		$this->assertStringContainsString( "'hello // world'", $min );
 	}
 
 	// --- Cleanup ---
@@ -199,54 +201,6 @@ class OptimizationTest extends TestCase {
 		$out  = ( new DeferJS() )->process( $html, $this->settings( array( 'defer_js' => true ) ) );
 		$this->assertStringNotContainsString( 'DOMContentLoaded', $out );
 		$this->assertStringContainsString( '$(function() { init(); });', $out );
-	}
-
-	// --- DelayJS ---
-
-	public function test_delayjs_off_leaves_html_untouched(): void {
-		$html = '<script src="http://example.com/app.js"></script><p>x</p>';
-		$out  = ( new DelayJS() )->process( $html, $this->settings() );
-		$this->assertSame( $html, $out );
-	}
-
-	public function test_delayjs_parks_external_scripts_and_injects_loader_once(): void {
-		$html = '<head></head><body>'
-			. '<script src="http://example.com/app.js"></script>'
-			. '<script src="http://example.com/analytics.js"></script></body>';
-		$out  = ( new DelayJS() )->process( $html, $this->settings( array( 'delay_js' => true ) ) );
-
-		$this->assertStringContainsString( '<script type="cosmiclazyload" src="http://example.com/app.js">', $out );
-		$this->assertStringContainsString( '<script type="cosmiclazyload" src="http://example.com/analytics.js">', $out );
-		// The restore loader is emitted exactly once.
-		$this->assertSame( 1, substr_count( $out, 'cosmiclazyload' ) - substr_count( $out, 'type="cosmiclazyload"' ) );
-		$this->assertStringContainsString( 'DOMContentLoaded', $out );
-	}
-
-	public function test_delayjs_skips_excluded_async_jsonld_and_inline(): void {
-		$html = '<head></head><body>'
-			. '<script src="http://example.com/jquery.js"></script>'
-			. '<script async src="http://example.com/b.js"></script>'
-			. '<script type="application/ld+json">{"@type":"Thing"}</script>'
-			. '<script>alert(1);</script></body>';
-		$out  = ( new DelayJS() )->process(
-			$html,
-			$this->settings( array( 'delay_js' => true, 'delay_js_exclude' => array( 'jquery' ) ) )
-		);
-
-		$this->assertStringNotContainsString( 'type="cosmiclazyload" src="http://example.com/jquery.js"', $out );
-		$this->assertStringContainsString( '<script async src="http://example.com/b.js"></script>', $out );
-		$this->assertStringContainsString( '<script type="application/ld+json">', $out );
-		$this->assertStringContainsString( '<script>alert(1);</script>', $out );
-	}
-
-	public function test_delayjs_honors_defer_exclude_too(): void {
-		$html = '<head></head><body><script src="http://example.com/ga.js"></script></body>';
-		$out  = ( new DelayJS() )->process(
-			$html,
-			$this->settings( array( 'delay_js' => true, 'defer_exclude' => array( 'ga.js' ) ) )
-		);
-		$this->assertStringContainsString( '<script src="http://example.com/ga.js"></script>', $out );
-		$this->assertStringNotContainsString( 'cosmiclazyload" src="http://example.com/ga.js"', $out );
 	}
 
 	// --- LazyLoad ---
