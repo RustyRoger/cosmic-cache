@@ -153,6 +153,102 @@ class CombineTest extends TestCase {
 		$this->assertSame( 2, substr_count( $out, 'themes/t/' ) );
 	}
 
+	private function js_files(): void {
+		@mkdir( WP_CONTENT_DIR . '/themes/t', 0777, true );
+		file_put_contents( WP_CONTENT_DIR . '/themes/t/a.js', "var a = 1;\n" );
+		file_put_contents( WP_CONTENT_DIR . '/themes/t/b.js', "var b = 2;\n" );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 */
+	public function test_process_combines_js_and_preserves_defer_on_full_blocks(): void {
+		$this->js_files();
+		if ( ! defined( 'COSMIC_CACHE_DIR' ) ) {
+			define( 'COSMIC_CACHE_DIR', WP_CONTENT_DIR . '/cache/cosmic' );
+		}
+		$settings = array(
+			'combine_css' => false,
+			'exclude_css' => array(),
+			'combine_js'  => true,
+			'exclude_js'  => array(),
+		);
+		$html = '<script src="https://example.com/wp-content/themes/t/a.js" defer></script>' . "\n"
+			. '<script src="https://example.com/wp-content/themes/t/b.js" defer></script>';
+		$out  = ( new Combine() )->process( $html, $settings );
+
+		$this->assertMatchesRegularExpression( '#<script src="https://example\.com/wp-content/cache/cosmic/combined/[a-f0-9]{40}\.js" defer></script>#', $out );
+		$this->assertSame( 1, substr_count( $out, '<script' ) );
+		$this->assertSame( 1, substr_count( $out, '</script>' ) );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 */
+	public function test_process_does_not_combine_differing_defer_async_module_or_integrity(): void {
+		$this->js_files();
+		if ( ! defined( 'COSMIC_CACHE_DIR' ) ) {
+			define( 'COSMIC_CACHE_DIR', WP_CONTENT_DIR . '/cache/cosmic' );
+		}
+		$settings = array(
+			'combine_css' => false,
+			'exclude_css' => array(),
+			'combine_js'  => true,
+			'exclude_js'  => array(),
+		);
+
+		$mixed = '<script src="https://example.com/wp-content/themes/t/a.js" defer></script>'
+			. '<script src="https://example.com/wp-content/themes/t/b.js"></script>';
+		$this->assertSame( $mixed, ( new Combine() )->process( $mixed, $settings ) );
+
+		$module = '<script type="module" src="https://example.com/wp-content/themes/t/a.js"></script>'
+			. '<script type="module" src="https://example.com/wp-content/themes/t/b.js"></script>';
+		$this->assertSame( $module, ( new Combine() )->process( $module, $settings ) );
+
+		$async = '<script async src="https://example.com/wp-content/themes/t/a.js"></script>'
+			. '<script async src="https://example.com/wp-content/themes/t/b.js"></script>';
+		$this->assertSame( $async, ( new Combine() )->process( $async, $settings ) );
+
+		$sri = '<script integrity="sha384-x" src="https://example.com/wp-content/themes/t/a.js"></script>'
+			. '<script integrity="sha384-y" src="https://example.com/wp-content/themes/t/b.js"></script>';
+		$this->assertSame( $sri, ( new Combine() )->process( $sri, $settings ) );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 */
+	public function test_process_combines_css_links_without_media_attribute(): void {
+		$this->css_files();
+		if ( ! defined( 'COSMIC_CACHE_DIR' ) ) {
+			define( 'COSMIC_CACHE_DIR', WP_CONTENT_DIR . '/cache/cosmic' );
+		}
+		$html = '<link rel="stylesheet" href="https://example.com/wp-content/themes/t/a.css">'
+			. '<link rel="stylesheet" href="https://example.com/wp-content/themes/t/b.css">';
+		$out  = ( new Combine() )->process( $html, $this->combine_settings() );
+
+		$this->assertMatchesRegularExpression( '#https://example\.com/wp-content/cache/cosmic/combined/[a-f0-9]{40}\.css#', $out );
+		$this->assertSame( 1, substr_count( $out, '<link rel="stylesheet"' ) );
+		$this->assertStringNotContainsString( 'media=', $out );
+		$this->assertStringNotContainsString( 'themes/t/a.css', $out );
+	}
+
+	public function test_rewrite_css_urls_root_level_and_imports(): void {
+		$method = new \ReflectionMethod( Combine::class, 'rewrite_css_urls' );
+		$method->setAccessible( true );
+		$combine = new Combine();
+
+		$css = 'a{background:url(img/a.png)} @import "sub.css"; b{background:url("img/x(1).png")}';
+		$out = $method->invoke( $combine, $css, 'https://example.com/style.css' );
+		$this->assertStringContainsString( 'url(/img/a.png)', $out );
+		$this->assertStringContainsString( '@import "/sub.css";', $out );
+		$this->assertStringContainsString( 'url("/img/x(1).png")', $out );
+		$this->assertStringNotContainsString( 'url(//', $out );
+
+		$out2 = $method->invoke( $combine, 'a{background:url(img/a.png)} @import "sub.css";', 'https://example.com/wp-content/themes/x/style.css' );
+		$this->assertStringContainsString( 'url(/wp-content/themes/x/img/a.png)', $out2 );
+		$this->assertStringContainsString( '@import "/wp-content/themes/x/sub.css";', $out2 );
+	}
+
 	/**
 	 * @runInSeparateProcess
 	 */
