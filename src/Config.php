@@ -264,7 +264,7 @@ final class Config {
 
 		if ( function_exists( 'update_option' ) ) {
 			$updated = update_option( self::OPTION_KEY, $clean, true );
-			if ( ! $updated && $has_get_option && get_option( self::OPTION_KEY, null ) !== $clean ) {
+			if ( ! $updated && self::loadWithoutIntegrations() != $clean ) {
 				// update_option() failed without persisting the new value:
 				// restore the compiled config to the previous option state.
 				if ( is_array( $old_raw ) ) {

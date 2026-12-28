@@ -224,6 +224,7 @@ final class Plugin {
 		// REST, scripts), not only when the admin page happens to be loaded.
 		add_action( 'add_option_' . Config::OPTION_KEY, array( $this, 'on_option_added' ), 10, 2 );
 		add_action( 'update_option_' . Config::OPTION_KEY, array( $this, 'on_option_updated' ), 10, 3 );
+		add_filter( 'pre_update_option_' . Config::OPTION_KEY, array( $this, 'strip_default_settings' ), 10, 3 );
 
 		// Invalidation hooks must reach every save path: admin, cron, CLI,
 		// REST (block editor), XML-RPC and the front end (e.g. comment posts).
@@ -252,6 +253,42 @@ final class Plugin {
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
 			\WP_CLI::add_command( 'cosmic', Cli\Command::class );
 		}
+	}
+
+	/**
+	 * Persist only user overrides in the option: defaults are resolved at
+	 * load/compile time, so future plugin default changes are not masked by a
+	 * stored full defaults snapshot.
+	 *
+	 * List defaults are extended by the stored overlay (Config::merge()).
+	 *
+	 * @param mixed $value     New full sanitized settings.
+	 * @param mixed $old_value Previous stored value.
+	 * @param mixed $option    Option name.
+	 * @return array<string,mixed>
+	 */
+	public function strip_default_settings( $value, $old_value = array(), $option = '' ): array {
+		if ( ! is_array( $value ) ) {
+			return is_array( $old_value ) ? $old_value : array();
+		}
+
+		$defaults = Config::defaults();
+		$stored   = array();
+		foreach ( $defaults as $key => $default ) {
+			if ( ! array_key_exists( $key, $value ) ) {
+				continue;
+			}
+			$current = $value[ $key ];
+			if ( is_array( $default ) && is_array( $current ) ) {
+				$extra = array_values( array_diff( $current, $default ) );
+				if ( $extra ) {
+					$stored[ $key ] = $extra;
+				}
+			} elseif ( $current !== $default ) {
+				$stored[ $key ] = $current;
+			}
+		}
+		return $stored;
 	}
 
 	/**

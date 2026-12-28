@@ -155,6 +155,33 @@ namespace CosmicCache\Tests { // phpcs:ignore
 		/**
 		 * @runInSeparateProcess
 		 */
+		public function test_settings_overlay_stores_only_non_default_values(): void {
+			list( $base, $dir ) = $this->bootFresh();
+
+			try {
+				$full = Config::defaults();
+				$full['enabled']          = true;
+				$full['ttl']              = 3600;
+				$full['exclude_urls'][]   = '/custom';
+				$overrides = Plugin::instance()->strip_default_settings( $full, array() );
+
+				$this->assertSame( array( 'enabled' => true, 'ttl' => 3600, 'exclude_urls' => array( '/custom' ) ), $overrides );
+
+				update_option( Config::OPTION_KEY, $full, true );
+				$stored = $GLOBALS['cosmic_test_options'][ Config::OPTION_KEY ];
+				$this->assertSame( array( 'enabled' => true, 'ttl' => 3600, 'exclude_urls' => array( '/custom' ) ), $stored );
+				$loaded = Config::loadWithoutIntegrations();
+				$this->assertTrue( $loaded['enabled'] );
+				$this->assertSame( 3600, $loaded['ttl'] );
+				$this->assertContains( '/custom', $loaded['exclude_urls'] );
+			} finally {
+				$this->cleanup( $base, $dir );
+			}
+		}
+
+		/**
+		 * @runInSeparateProcess
+		 */
 		public function test_disable_constant_wins_over_enable_constant(): void {
 			define( 'COSMIC_CACHE_ENABLE', true );
 			define( 'COSMIC_CACHE_DISABLE', true );

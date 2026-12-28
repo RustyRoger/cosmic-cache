@@ -259,7 +259,8 @@ if ( ! function_exists( 'update_option' ) ) {
 	function update_option( $option, $value, $autoload = null ) {
 		$store  = isset( $GLOBALS['cosmic_test_options'] ) ? $GLOBALS['cosmic_test_options'] : array();
 		$exists = array_key_exists( $option, $store );
-		$old    = $exists ? $store[ $option ] : null;
+		$old    = $exists ? $store[ $option ] : false;
+		$value  = apply_filters( "pre_update_option_{$option}", $value, $old, $option );
 		if ( $exists && $old === $value ) {
 			return false;
 		}
