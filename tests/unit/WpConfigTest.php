@@ -73,7 +73,7 @@ namespace CosmicCache\Tests { // phpcs:ignore
 			$original = "<?php\ndefine( 'WP_CACHE', true );\n";
 			file_put_contents( $this->config, $original );
 
-			$this->assertTrue( $this->callPrivate( 'wp_cache_defined' ) );
+			$this->assertSame( 'true', $this->callPrivate( 'parse_wp_cache_state', $original ) );
 			$this->assertFalse( $this->callPrivate( 'enable_wp_cache' ) );
 			$this->assertSame( $original, file_get_contents( $this->config ) );
 		}

@@ -144,6 +144,12 @@ final class Notice {
 				return __( 'Cosmic Cache will not modify a symlinked wp-config.php. Add define( \'WP_CACHE\', true ); manually to enable the page cache.', 'cosmic-cache' );
 			case 'config_write_failed':
 				return __( 'Cosmic Cache could not write its config file.', 'cosmic-cache' );
+			case 'cache_dir_unwritable':
+				return __( 'Cosmic Cache could not create its cache directory. Check permissions on wp-content/cache.', 'cosmic-cache' );
+			case 'object_cache_dropin_failed':
+				return __( 'Cosmic Cache could not write the object-cache drop-in. Check the backend extension and wp-content permissions, then reactivate.', 'cosmic-cache' );
+			case 'upgrade_regenerate_failed':
+				return __( 'Cosmic Cache could not regenerate its drop-ins after the update. Check wp-content permissions, then deactivate and reactivate.', 'cosmic-cache' );
 			case 'advanced_cache_foreign':
 				return __( 'Cosmic Cache found an existing advanced-cache.php it did not generate and left it untouched.', 'cosmic-cache' );
 			case 'advanced_cache_write_failed':

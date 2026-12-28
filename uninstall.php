@@ -85,7 +85,7 @@ if ( defined( 'COSMIC_CACHE_DIR' ) && COSMIC_CACHE_DIR ) {
 cosmic_cache_uninstall_delete_tree( $cache_root );
 
 // Plugin options, transient notice and cron events.
-foreach ( array( 'cosmic_cache_settings', 'cosmic_cache_owns_wp_cache', 'cosmic_cache_write_failures', 'cosmic_cache_schema_version', 'cosmic_cache_critical_stale', 'cosmic_cache_critical_meta', 'cosmic_cache_critical_draft', 'cosmic_cache_critical_prev' ) as $option ) {
+foreach ( array( 'cosmic_cache_settings', 'cosmic_cache_owns_wp_cache', 'cosmic_cache_write_failures', 'cosmic_cache_schema_version', 'cosmic_cache_plugin_version', 'cosmic_cache_critical_stale', 'cosmic_cache_critical_meta', 'cosmic_cache_critical_draft', 'cosmic_cache_critical_prev' ) as $option ) {
 	if ( function_exists( 'delete_option' ) ) {
 		delete_option( $option );
 	}

@@ -717,19 +717,46 @@ final class Config {
 	}
 
 	/**
-	 * Run upgrade routines if the schema version is outdated.
+	 * Stored plugin version used to detect upgrades needing artifact rebuilds.
 	 *
-	 * This method is called on every admin_init and checks if the stored
-	 * schema version is behind the current SCHEMA_VERSION constant. If so,
-	 * it runs any necessary migration routines in order.
+	 * @return string
+	 */
+	public static function storedPluginVersion(): string {
+		if ( ! function_exists( 'get_option' ) ) {
+			return '';
+		}
+		return (string) get_option( 'cosmic_cache_plugin_version', '' );
+	}
+
+	/**
+	 * Persist the plugin version whose drop-ins/config are on disk.
+	 *
+	 * @param string $version
+	 * @return void
+	 */
+	public static function updatePluginVersion( string $version ): void {
+		if ( function_exists( 'update_option' ) ) {
+			update_option( 'cosmic_cache_plugin_version', $version, true );
+		}
+	}
+
+	/**
+	 * Run upgrade routines if the schema version is outdated or the plugin
+	 * version changed, rebuilding the drop-ins and compiled config in place.
+	 *
+	 * Executed from Plugin::boot() in admin, WP-CLI and cron contexts so a
+	 * plugin update never leaves stale inlined drop-in code behind.
 	 *
 	 * @return void
 	 */
 	public static function upgrade(): void {
-		$stored = self::schemaVersion();
+		$stored  = self::schemaVersion();
 		$current = self::SCHEMA_VERSION;
+		$version = self::storedPluginVersion();
 
-		if ( $stored >= $current ) {
+		$schema_outdated  = $stored < $current;
+		$version_outdated = $version !== self::version();
+		if ( ! $schema_outdated && ! $version_outdated ) {
 			return;
 		}
 
@@ -737,6 +764,19 @@ final class Config {
 		// if ( $stored < 2 ) { self::migrate_to_v2(); }
 		// if ( $stored < 3 ) { self::migrate_to_v3(); }
 
-		self::updateSchemaVersion( $current );
+		$ok = \CosmicCache\Plugin::instance()->write_advanced_cache();
+		$ok = self::compile() && $ok;
+
+		$settings = self::load();
+		if ( ! empty( $settings['object_cache_enabled'] ) ) {
+			$ok = \CosmicCache\ObjectCache\DropInGenerator::generate( $settings ) && $ok;
+		}
+
+		if ( $ok ) {
+			self::updateSchemaVersion( $current );
+			self::updatePluginVersion( self::version() );
+		} elseif ( function_exists( 'set_transient' ) ) {
+			set_transient( 'cosmic_cache_notice', 'upgrade_regenerate_failed', 300 );
+		}
 	}
 }

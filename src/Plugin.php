@@ -73,39 +73,96 @@ final class Plugin {
 			return;
 		}
 
-		// Cache root + compiled config (ownership aligned to the web user so
-		// root-activated installs (containers/wp-cli) stay writable).
-		\CosmicCache\Config::ensureCacheDir();
+		if ( ! Config::ensureCacheDir() ) {
+			set_transient( 'cosmic_cache_notice', 'cache_dir_unwritable', 300 );
+			return;
+		}
 
-		$this->write_advanced_cache();
-
-		// Browser caching for static assets (versioned ?ver= URLs keep a long
-		// TTL safe). Writes the block straight into the root .htaccess.
-		\CosmicCache\Config::installBrowserCache();
+		$config_file   = Config::configFile();
+		$config_before = is_file( $config_file ) ? @file_get_contents( $config_file ) : null;
 
 		if ( ! Config::compile() ) {
 			set_transient( 'cosmic_cache_notice', 'config_write_failed', 300 );
+			return;
 		}
 
-		$added = $this->enable_wp_cache();
-		update_option( 'cosmic_cache_owns_wp_cache', $added ? 1 : 0, false );
-
-		if ( ! $added && ! $this->wp_cache_defined() ) {
-			// Soft failure: cache stays disabled (no WP_CACHE) with a notice.
-			set_transient( 'cosmic_cache_notice', 'wp_config_readonly', 300 );
+		if ( ! $this->write_advanced_cache() ) {
+			$this->rollback_activation( $config_file, $config_before, false, false );
+			return;
 		}
+
+		// Browser caching for static assets (versioned ?ver= URLs keep a long
+		// TTL safe). Writes the block straight into the root .htaccess.
+		Config::installBrowserCache();
 
 		$settings = Config::load();
+		$object_dropin_written = false;
 		if ( ! empty( $settings['object_cache_enabled'] ) ) {
-			ObjectCache\DropInGenerator::generate( $settings );
+			if ( ! ObjectCache\DropInGenerator::generate( $settings ) ) {
+				set_transient( 'cosmic_cache_notice', 'object_cache_dropin_failed', 300 );
+				$this->rollback_activation( $config_file, $config_before, true, false );
+				ObjectCache\DropInGenerator::remove_if_cosmic();
+				return;
+			}
+			$object_dropin_written = true;
 		}
+
+		$wp_cache_state = $this->wp_cache_state();
+		$added          = false;
+		if ( 'absent' === $wp_cache_state ) {
+			$config_path = $this->find_wp_config();
+			if ( null !== $config_path && is_link( $config_path ) ) {
+				set_transient( 'cosmic_cache_notice', 'wp_config_symlink', 300 );
+				$this->rollback_activation( $config_file, $config_before, true, $object_dropin_written );
+				return;
+			}
+			if ( ! $this->enable_wp_cache() ) {
+				set_transient( 'cosmic_cache_notice', 'wp_config_readonly', 300 );
+				$this->rollback_activation( $config_file, $config_before, true, $object_dropin_written );
+				return;
+			}
+			$added = true;
+		} elseif ( 'false' === $wp_cache_state ) {
+			// Operator explicitly disabled WP_CACHE: never override it.
+			set_transient( 'cosmic_cache_notice', 'wp_cache_disabled', 300 );
+		}
+
+		update_option( 'cosmic_cache_owns_wp_cache', $added ? 1 : 0, false );
 
 		if ( ! wp_next_scheduled( 'cosmic_cache_cleanup' ) ) {
 			wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', 'cosmic_cache_cleanup' );
 		}
 
-		// Set schema version on fresh install or upgrade.
+		// Set schema/version only after every artifact was created successfully.
 		Config::updateSchemaVersion( Config::SCHEMA_VERSION );
+		Config::updatePluginVersion( Config::version() );
+	}
+
+	/**
+	 * Undo the artifacts written during a failed activation.
+	 *
+	 * @param string       $config_file      Compiled config path.
+	 * @param string|false|null $config_before Previous compiled config contents (null when absent).
+	 * @param bool         $browser_cache    Whether installBrowserCache() ran.
+	 * @param bool         $object_dropin    Whether an object-cache drop-in was generated.
+	 * @return void
+	 */
+	private function rollback_activation( string $config_file, $config_before, bool $browser_cache, bool $object_dropin ): void {
+		$advanced = WP_CONTENT_DIR . '/advanced-cache.php';
+		if ( is_file( $advanced ) && ! is_link( $advanced ) && $this->advanced_dropin_is_cosmic() ) {
+			@unlink( $advanced );
+		}
+		if ( $object_dropin ) {
+			ObjectCache\DropInGenerator::remove_if_cosmic();
+		}
+		if ( $browser_cache ) {
+			Config::removeBrowserCache();
+		}
+		if ( null === $config_before ) {
+			@unlink( $config_file );
+		} elseif ( is_string( $config_before ) ) {
+			@file_put_contents( $config_file, $config_before, LOCK_EX );
+		}
 	}
 
 	/**
@@ -154,9 +211,10 @@ final class Plugin {
 	public function boot(): void {
 		load_plugin_textdomain( 'cosmic-cache', false, dirname( plugin_basename( $this->dir . '/cosmic-cache.php' ) ) . '/languages' );
 
-		// Run schema upgrades if needed (only in admin to avoid front-end overhead).
-		if ( is_admin() ) {
-			add_action( 'admin_init', array( '\CosmicCache\Config', 'upgrade' ) );
+		// Run schema/plugin upgrades in admin, WP-CLI and cron contexts, so a
+		// plugin update rebuilds stale advanced-cache/config/object drop-ins.
+		if ( is_admin() || ( defined( 'WP_CLI' ) && WP_CLI ) || ( function_exists( 'wp_doing_cron' ) && wp_doing_cron() ) ) {
+			Config::upgrade();
 		}
 
 		$this->page_cache = new Cache\PageCache();
@@ -616,16 +674,6 @@ final class Plugin {
 		}
 		$contents = @file_get_contents( $config );
 		return false === $contents ? 'absent' : $this->parse_wp_cache_state( $contents );
-	}
-
-	/**
-	 * Is WP_CACHE already actively defined in wp-config.php?
-	 *
-	 * @return bool
-	 */
-	private function wp_cache_defined(): bool {
-		$state = $this->wp_cache_state();
-		return 'true' === $state || 'defined' === $state;
 	}
 
 	/**
