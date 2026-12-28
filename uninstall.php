@@ -53,9 +53,82 @@ function cosmic_cache_uninstall_dropin( string $file, string $marker ): void {
 	if ( ! is_file( $file ) || is_link( $file ) ) {
 		return;
 	}
-	$contents = (string) file_get_contents( $file );
-	if ( false !== strpos( $contents, $marker ) ) {
+	$contents = @file_get_contents( $file );
+	if ( is_string( $contents ) && false !== strpos( $contents, $marker ) ) {
 		@unlink( $file );
+	}
+}
+
+/**
+ * Remove the Cosmic Cache section from the root .htaccess, keeping every
+ * other rewrite rule intact.
+ *
+ * @return void
+ */
+function cosmic_cache_uninstall_remove_htaccess_block(): void {
+	if ( ! defined( 'ABSPATH' ) ) {
+		return;
+	}
+	$path = rtrim( ABSPATH, '/\\' ) . '/.htaccess';
+	if ( ! is_file( $path ) || is_link( $path ) || ! is_writable( $path ) ) {
+		return;
+	}
+	$contents = @file_get_contents( $path );
+	if ( ! is_string( $contents ) || false === strpos( $contents, '# BEGIN Cosmic Cache' ) ) {
+		return;
+	}
+	$head = substr( $contents, 0, (int) strpos( $contents, '# BEGIN Cosmic Cache' ) );
+	$end  = strpos( $contents, '# END Cosmic Cache' );
+	$tail = false !== $end ? substr( $contents, (int) $end + strlen( '# END Cosmic Cache' ) ) : '';
+	$clean = rtrim( $head ) . "\n" . ltrim( $tail, "\r\n" );
+	if ( '' === trim( $clean ) ) {
+		@unlink( $path );
+		return;
+	}
+	$tmp = $path . '.' . bin2hex( random_bytes( 6 ) ) . '.tmp';
+	if ( false !== @file_put_contents( $tmp, $clean, LOCK_EX ) && @rename( $tmp, $path ) ) {
+		@chmod( $path, 0644 );
+	} else {
+		@unlink( $tmp );
+	}
+}
+
+/**
+ * Extract a blog id from a get_sites() row (WP_Site object or raw id).
+ *
+ * @param mixed $site Site row.
+ * @return int
+ */
+function cosmic_cache_uninstall_site_id( $site ): int {
+	if ( is_object( $site ) ) {
+		$vars = get_object_vars( $site );
+		return isset( $vars['blog_id'] ) ? (int) $vars['blog_id'] : 0;
+	}
+	return is_scalar( $site ) ? (int) $site : 0;
+}
+
+/**
+ * Delete plugin options/transients/cron events for the current site.
+ *
+ * @return void
+ */
+function cosmic_cache_uninstall_site_data(): void {
+	foreach ( array( 'cosmic_cache_settings', 'cosmic_cache_owns_wp_cache', 'cosmic_cache_write_failures', 'cosmic_cache_schema_version', 'cosmic_cache_plugin_version', 'cosmic_cache_critical_stale', 'cosmic_cache_critical_meta', 'cosmic_cache_critical_draft', 'cosmic_cache_critical_prev' ) as $option ) {
+		if ( function_exists( 'delete_option' ) ) {
+			delete_option( $option );
+		}
+	}
+	if ( function_exists( 'delete_transient' ) ) {
+		delete_transient( 'cosmic_cache_notice' );
+		delete_transient( 'cosmic_cache_preload_lock' );
+		delete_transient( 'cosmic_cache_preload_queue' );
+		delete_transient( 'cosmic_cache_preload_done' );
+		delete_transient( 'cosmic_cache_robots_txt' );
+	}
+	foreach ( array( 'cosmic_cache_cleanup', 'cosmic_cache_preload' ) as $event ) {
+		if ( function_exists( 'wp_clear_scheduled_hook' ) ) {
+			wp_clear_scheduled_hook( $event );
+		}
 	}
 }
 
@@ -64,16 +137,35 @@ cosmic_cache_uninstall_dropin( WP_CONTENT_DIR . '/object-cache.php', 'COSMIC_CAC
 
 // Remove the WP_CACHE define only if it is the line Cosmic added (anchored to
 // our marker comment) — never an unrelated WP_CACHE the operator keeps.
-$wp_config = ABSPATH . 'wp-config.php';
-if ( is_file( $wp_config ) && ! is_link( $wp_config ) && is_writable( $wp_config ) ) {
-	$config = (string) file_get_contents( $wp_config );
-	$config = preg_replace(
+$wp_config_candidates = array();
+if ( defined( 'ABSPATH' ) ) {
+	$base                 = rtrim( ABSPATH, '/\\' );
+	$wp_config_candidates = array( $base . '/wp-config.php', dirname( $base ) . '/wp-config.php' );
+}
+foreach ( $wp_config_candidates as $wp_config ) {
+	if ( ! is_file( $wp_config ) || is_link( $wp_config ) || ! is_writable( $wp_config ) ) {
+		continue;
+	}
+	$config = @file_get_contents( $wp_config );
+	if ( ! is_string( $config ) ) {
+		continue;
+	}
+	$updated = preg_replace(
 		'~\R?\s*define\s*\(\s*[\'"]WP_CACHE[\'"]\s*,\s*true\s*\)\s*;\s*//\s*Added by Cosmic Cache\s*$~mi',
 		'',
 		$config
-	) ?? $config;
-	@file_put_contents( $wp_config, $config );
+	);
+	if ( is_string( $updated ) && $updated !== $config ) {
+		$tmp = $wp_config . '.' . bin2hex( random_bytes( 6 ) ) . '.tmp';
+		if ( false !== @file_put_contents( $tmp, $updated, LOCK_EX ) && @rename( $tmp, $wp_config ) ) {
+			@chmod( $wp_config, 0644 );
+		} else {
+			@unlink( $tmp );
+		}
+	}
 }
+
+cosmic_cache_uninstall_remove_htaccess_block();
 
 // Cache root (respect the override constant).
 if ( defined( 'COSMIC_CACHE_DIR' ) && COSMIC_CACHE_DIR ) {
@@ -82,23 +174,31 @@ if ( defined( 'COSMIC_CACHE_DIR' ) && COSMIC_CACHE_DIR ) {
 	$cache_root = WP_CONTENT_DIR . '/cache/cosmic';
 }
 
-cosmic_cache_uninstall_delete_tree( $cache_root );
+$multisite_shared_root = function_exists( 'is_multisite' ) && is_multisite()
+	&& ! ( defined( 'COSMIC_CACHE_ALLOW_MULTISITE' ) && COSMIC_CACHE_ALLOW_MULTISITE );
+$owned_root = false;
+if ( ! is_link( $cache_root ) && is_dir( $cache_root ) ) {
+	$guard  = @file_get_contents( $cache_root . '/.htaccess' );
+	$config = @file_get_contents( $cache_root . '/config.php' );
+	$owned_root = ( is_string( $guard ) && false !== strpos( $guard, 'Cosmic Cache' ) )
+		|| ( is_string( $config ) && false !== strpos( $config, 'Cosmic Cache runtime config' ) );
+}
+if ( $owned_root && ! $multisite_shared_root ) {
+	cosmic_cache_uninstall_delete_tree( $cache_root );
+}
 
-// Plugin options, transient notice and cron events.
-foreach ( array( 'cosmic_cache_settings', 'cosmic_cache_owns_wp_cache', 'cosmic_cache_write_failures', 'cosmic_cache_schema_version', 'cosmic_cache_plugin_version', 'cosmic_cache_critical_stale', 'cosmic_cache_critical_meta', 'cosmic_cache_critical_draft', 'cosmic_cache_critical_prev' ) as $option ) {
-	if ( function_exists( 'delete_option' ) ) {
-		delete_option( $option );
-	}
-}
-if ( function_exists( 'delete_transient' ) ) {
-	delete_transient( 'cosmic_cache_notice' );
-	delete_transient( 'cosmic_cache_preload_lock' );
-	delete_transient( 'cosmic_cache_preload_queue' );
-	delete_transient( 'cosmic_cache_preload_done' );
-	delete_transient( 'cosmic_cache_robots_txt' );
-}
-foreach ( array( 'cosmic_cache_cleanup', 'cosmic_cache_preload' ) as $event ) {
-	if ( function_exists( 'wp_clear_scheduled_hook' ) ) {
-		wp_clear_scheduled_hook( $event );
+// Plugin options, transient notice and cron events (current site + every
+// site on multisite networks when multisite helpers are available).
+cosmic_cache_uninstall_site_data();
+if ( function_exists( 'is_multisite' ) && is_multisite() && function_exists( 'get_sites' ) && function_exists( 'switch_to_blog' ) && function_exists( 'restore_current_blog' ) ) {
+	$current = function_exists( 'get_current_blog_id' ) ? (int) get_current_blog_id() : 0;
+	foreach ( (array) get_sites( array( 'number' => 0 ) ) as $site ) {
+		$blog_id = cosmic_cache_uninstall_site_id( $site );
+		if ( $blog_id <= 0 || $blog_id === $current ) {
+			continue;
+		}
+		switch_to_blog( $blog_id );
+		cosmic_cache_uninstall_site_data();
+		restore_current_blog();
 	}
 }

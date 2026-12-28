@@ -303,7 +303,28 @@ if ( ! function_exists( 'delete_transient' ) ) {
 
 if ( ! function_exists( 'get_current_blog_id' ) ) {
 	function get_current_blog_id() {
-		return 1;
+		return (int) ( $GLOBALS['cosmic_test_current_blog_id'] ?? 1 );
+	}
+}
+
+if ( ! function_exists( 'get_sites' ) ) {
+	function get_sites( $args = array() ) {
+		return $GLOBALS['cosmic_test_sites'] ?? array();
+	}
+}
+
+if ( ! function_exists( 'switch_to_blog' ) ) {
+	function switch_to_blog( $blog_id ) {
+		$GLOBALS['cosmic_test_switched_blogs'][] = (int) $blog_id;
+		$GLOBALS['cosmic_test_current_blog_id']  = (int) $blog_id;
+		return true;
+	}
+}
+
+if ( ! function_exists( 'restore_current_blog' ) ) {
+	function restore_current_blog() {
+		$GLOBALS['cosmic_test_current_blog_id'] = 1;
+		return true;
 	}
 }
 
