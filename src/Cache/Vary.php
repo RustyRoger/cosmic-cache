@@ -27,10 +27,26 @@ final class Vary {
 		$server = $_SERVER;
 
 		$scheme = 'http';
-		// Honor X-Forwarded-Proto when present (TLS-terminating proxy/LB).
-		// Take the first comma-separated value; treat 'https'/'on' as secure.
-		$forwarded = isset( $server['HTTP_X_FORWARDED_PROTO'] ) ? (string) $server['HTTP_X_FORWARDED_PROTO'] : '';
-		$forwarded = strtolower( trim( strtok( $forwarded, ',' ) ?: $forwarded ) );
+		$remote = isset( $server['REMOTE_ADDR'] ) ? trim( (string) $server['REMOTE_ADDR'] ) : '';
+
+		// X-Forwarded-Proto is only trusted when the direct peer is listed in
+		// COSMIC_CACHE_TRUSTED_PROXIES (IPs/CIDRs in wp-config.php). Use the
+		// last chain value (added by the trusted proxy closest to the origin).
+		$forwarded = '';
+		if ( self::isTrustedProxy( $remote ) && ! empty( $server['HTTP_X_FORWARDED_PROTO'] ) ) {
+			$parts = array_values(
+				array_filter(
+					array_map( 'trim', explode( ',', (string) $server['HTTP_X_FORWARDED_PROTO'] ) ),
+					static function ( $part ) {
+						return '' !== $part;
+					}
+				)
+			);
+			if ( $parts ) {
+				$forwarded = strtolower( (string) end( $parts ) );
+			}
+		}
+
 		if ( '' !== $forwarded ) {
 			$scheme = in_array( $forwarded, array( 'https', 'on' ), true ) ? 'https' : 'http';
 		} elseif ( ( ! empty( $server['HTTPS'] ) && 'off' !== $server['HTTPS'] )
@@ -57,6 +73,64 @@ final class Vary {
 			'query'   => $query,
 			'cookies' => $_COOKIE,
 		);
+	}
+
+	/**
+	 * Is a remote peer IP in the configured trusted proxy list?
+	 *
+	 * @param string $remote REMOTE_ADDR.
+	 * @return bool
+	 */
+	private static function isTrustedProxy( string $remote ): bool {
+		if ( '' === $remote || ! defined( 'COSMIC_CACHE_TRUSTED_PROXIES' ) ) {
+			return false;
+		}
+		$remote_bin = @inet_pton( $remote );
+		if ( false === $remote_bin ) {
+			return false;
+		}
+
+		$configured = COSMIC_CACHE_TRUSTED_PROXIES;
+		$entries    = is_array( $configured ) ? $configured : explode( ',', (string) $configured );
+		foreach ( $entries as $entry ) {
+			$entry = trim( (string) $entry );
+			if ( '' === $entry ) {
+				continue;
+			}
+			if ( false !== strpos( $entry, '/' ) ) {
+				list( $subnet, $bits ) = array_pad( explode( '/', $entry, 2 ), 2, '' );
+				if ( ! is_numeric( $bits ) ) {
+					continue;
+				}
+				$subnet_bin = @inet_pton( (string) $subnet );
+				if ( false === $subnet_bin || strlen( $subnet_bin ) !== strlen( $remote_bin ) ) {
+					continue;
+				}
+				$bits = (int) $bits;
+				$max  = strlen( $subnet_bin ) * 8;
+				if ( $bits < 0 || $bits > $max ) {
+					continue;
+				}
+				$bytes = intdiv( $bits, 8 );
+				$rem   = $bits % 8;
+				if ( substr( $remote_bin, 0, $bytes ) !== substr( $subnet_bin, 0, $bytes ) ) {
+					continue;
+				}
+				if ( $rem > 0 ) {
+					$mask = ( 0xFF << ( 8 - $rem ) ) & 0xFF;
+					if ( ( ord( $remote_bin[ $bytes ] ) & $mask ) !== ( ord( $subnet_bin[ $bytes ] ) & $mask ) ) {
+						continue;
+					}
+				}
+				return true;
+			}
+			$exact = @inet_pton( $entry );
+			if ( false !== $exact && $exact === $remote_bin ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

@@ -87,8 +87,10 @@ plus precompressed `.gz` / `.br` siblings.
   the segment identically on multisite.
 - **Vary / bypass** honor mobile UA, cookies, query params, user agents, and
   URL/cookie exclusions (wildcards and `/regex/` supported).
-- **Scheme detection** honors `X-Forwarded-Proto` (first comma-separated value;
-  `https` / `on` → https, else http) so TLS terminates outside the origin.
+- **Scheme detection** uses `HTTPS` / `SERVER_PORT`. `X-Forwarded-Proto` is
+  honored only when `REMOTE_ADDR` matches `COSMIC_CACHE_TRUSTED_PROXIES`
+  (comma-separated IPs/CIDRs in `wp-config.php`); the last chain value (closest
+  trusted proxy) wins (`https` / `on` → https, else http).
 - Headers on a hit: `X-Cache: HIT`, optional `X-Cosmic-Cache`, and
   `304 Not Modified` for conditional requests.
 - With debug logging on, a serve hit is logged with the request time

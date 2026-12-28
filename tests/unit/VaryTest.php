@@ -131,28 +131,57 @@ class VaryTest extends TestCase {
 		$this->assertFalse( Vary::hasVariants( $this->settings() ) );
 	}
 
-	public function test_request_env_honors_x_forwarded_proto_over_plain_http(): void {
-		$_SERVER = array( 'REQUEST_METHOD' => 'GET', 'HTTP_X_FORWARDED_PROTO' => 'https', 'HTTP_HOST' => 'example.com' );
-		$this->assertSame( 'https', Vary::requestEnv()['scheme'] );
-	}
-
-	public function test_request_env_x_forwarded_proto_http_wins_over_secure_port(): void {
+	public function test_request_env_ignores_untrusted_x_forwarded_proto(): void {
 		$_SERVER = array(
-			'REQUEST_METHOD'       => 'GET',
-			'HTTP_X_FORWARDED_PROTO' => 'http',
-			'SERVER_PORT'          => 443,
-			'HTTP_HOST'            => 'example.com',
+			'REQUEST_METHOD'         => 'GET',
+			'HTTP_X_FORWARDED_PROTO' => 'https',
+			'REMOTE_ADDR'            => '203.0.113.10',
+			'HTTP_HOST'              => 'example.com',
 		);
 		$this->assertSame( 'http', Vary::requestEnv()['scheme'] );
-	}
 
-	public function test_request_env_takes_first_comma_separated_forwarded_value(): void {
+		// A real HTTPS origin cannot be downgraded by a client header either.
 		$_SERVER = array(
-			'REQUEST_METHOD'       => 'GET',
-			'HTTP_X_FORWARDED_PROTO' => 'https, http',
-			'HTTP_HOST'            => 'example.com',
+			'REQUEST_METHOD'         => 'GET',
+			'HTTP_X_FORWARDED_PROTO' => 'http',
+			'HTTPS'                  => 'on',
+			'REMOTE_ADDR'            => '203.0.113.10',
+			'HTTP_HOST'              => 'example.com',
 		);
 		$this->assertSame( 'https', Vary::requestEnv()['scheme'] );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 */
+	public function test_request_env_trusts_forwarded_proto_only_from_configured_proxy(): void {
+		define( 'COSMIC_CACHE_TRUSTED_PROXIES', '10.0.0.0/8, 192.0.2.5' );
+
+		// Trusted proxy: last chain value (closest proxy) wins.
+		$_SERVER = array(
+			'REQUEST_METHOD'         => 'GET',
+			'HTTP_X_FORWARDED_PROTO' => 'http, https',
+			'REMOTE_ADDR'            => '10.1.2.3',
+			'HTTP_HOST'              => 'example.com',
+		);
+		$this->assertSame( 'https', Vary::requestEnv()['scheme'] );
+
+		$_SERVER = array(
+			'REQUEST_METHOD'         => 'GET',
+			'HTTP_X_FORWARDED_PROTO' => 'https',
+			'REMOTE_ADDR'            => '192.0.2.5',
+			'HTTP_HOST'              => 'example.com',
+		);
+		$this->assertSame( 'https', Vary::requestEnv()['scheme'] );
+
+		// Untrusted peer: header ignored.
+		$_SERVER = array(
+			'REQUEST_METHOD'         => 'GET',
+			'HTTP_X_FORWARDED_PROTO' => 'https',
+			'REMOTE_ADDR'            => '198.51.100.20',
+			'HTTP_HOST'              => 'example.com',
+		);
+		$this->assertSame( 'http', Vary::requestEnv()['scheme'] );
 	}
 
 	public function test_request_env_falls_back_to_https_flag(): void {

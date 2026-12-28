@@ -180,6 +180,7 @@ List-shaped defaults are hardcoded; stored settings extend rather than replace t
 - `COSMIC_CACHE_TTL` — override TTL.
 - `COSMIC_CACHE_DIR` — override cache root (the `config.php` file and all cached files live under this dir when set).
 - `COSMIC_CACHE_DEBUG` — force debug logging on regardless of the stored `debug` setting.
+- `COSMIC_CACHE_TRUSTED_PROXIES` — comma-separated IPs/CIDRs whose `X-Forwarded-Proto` header is trusted (last chain value wins); untrusted headers are ignored.
 
 Constants are evaluated by the drop-in **at request time** (never baked into `config.php`): `COSMIC_CACHE_DISABLE` makes the drop-in bail immediately, `COSMIC_CACHE_ENABLE` forces serving even when the stored `enabled` flag is false, and `COSMIC_CACHE_TTL` overrides the stored TTL for header generation.
 
