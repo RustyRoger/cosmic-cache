@@ -344,6 +344,59 @@ class OptimizationTest extends TestCase {
 		$this->assertSame( 1, substr_count( $out, ' srcset="' ) );
 	}
 
+	public function test_lazyload_preserves_entities_in_swapped_src(): void {
+		$html = '<img class="x" src="/a.jpg?x=1&amp;y=2" alt="a">';
+		$out  = ( new LazyLoad() )->process( $html, $this->settings( array( 'lazyload' => true ) ) );
+
+		$this->assertStringContainsString( 'data-cosmic-src="/a.jpg?x=1&amp;y=2"', $out );
+		$this->assertStringContainsString( '<noscript><img class="x" src="/a.jpg?x=1&amp;y=2" alt="a"></noscript>', $out );
+		$this->assertSame( 1, substr_count( $out, '<noscript>' ) );
+	}
+
+	public function test_lazyload_ignores_data_src_when_swapping_real_src(): void {
+		$html = '<img class="x" data-src="/real.jpg" src="/placeholder.jpg" alt="a">';
+		$out  = ( new LazyLoad() )->process( $html, $this->settings( array( 'lazyload' => true ) ) );
+
+		$this->assertStringContainsString( 'data-src="/real.jpg"', $out );
+		$this->assertStringContainsString( 'data-cosmic-src="/placeholder.jpg"', $out );
+		$this->assertStringNotContainsString( 'data-cosmic-src="/real.jpg"', $out );
+	}
+
+	public function test_lazyload_does_not_duplicate_loading_attribute(): void {
+		$html = '<img class="x" src="/a.jpg" loading="lazy">';
+		$out  = ( new LazyLoad() )->process( $html, $this->settings( array( 'lazyload' => true ) ) );
+
+		// One in the live img and one in the noscript fallback, never two on
+		// the same tag.
+		$this->assertSame( 2, substr_count( $out, 'loading="lazy"' ) );
+		$this->assertStringNotContainsString( 'loading="lazy" loading="lazy"', $out );
+	}
+
+	public function test_lazyload_leaves_picture_blocks_untouched(): void {
+		$html = '<picture><source srcset="/a.jpg 1x"><img class="x" src="/b.jpg" alt="b"></picture>';
+		$out  = ( new LazyLoad() )->process( $html, $this->settings( array( 'lazyload' => true ) ) );
+
+		$this->assertSame( $html, $out );
+	}
+
+	public function test_lazyload_iframes_use_native_loading_without_duplicate_fallback(): void {
+		$html  = '<iframe class="v" src="/video"></iframe><iframe src="/x" loading="eager"></iframe><iframe src="/y" loading="lazy"></iframe>';
+		$out   = ( new LazyLoad() )->process( $html, $this->settings( array( 'lazyload_iframes' => true ) ) );
+
+		$this->assertStringContainsString( '<iframe class="v" src="/video" loading="lazy"></iframe>', $out );
+		$this->assertStringContainsString( '<iframe src="/x" loading="eager"></iframe>', $out );
+		$this->assertStringContainsString( '<iframe src="/y" loading="lazy"></iframe>', $out );
+		$this->assertStringNotContainsString( 'about:blank', $out );
+		$this->assertStringNotContainsString( '<noscript>', $out );
+		$this->assertSame( 2, substr_count( $out, 'loading="lazy"' ) );
+	}
+
+	public function test_lazyload_ignores_img_markup_inside_inline_scripts(): void {
+		$html = '<script>var h = \'<img class="x" src="/a.jpg">\';</script>';
+		$out  = ( new LazyLoad() )->process( $html, $this->settings( array( 'lazyload' => true ) ) );
+		$this->assertSame( $html, $out );
+	}
+
 	// --- CriticalCSS ---
 
 	public function test_criticalcss_off_leaves_html_untouched(): void {
