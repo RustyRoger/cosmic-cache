@@ -155,6 +155,24 @@ namespace CosmicCache\Tests { // phpcs:ignore
 		/**
 		 * @runInSeparateProcess
 		 */
+		public function test_disable_constant_wins_over_enable_constant(): void {
+			define( 'COSMIC_CACHE_ENABLE', true );
+			define( 'COSMIC_CACHE_DISABLE', true );
+			$GLOBALS['cosmic_test_options'] = array();
+
+			$this->assertFalse( Config::runtime()['enabled'] );
+
+			$settings = array( 'enabled' => true );
+			$method   = new \ReflectionMethod( \CosmicCache\Cache\Serve::class, 'applyConstants' );
+			$method->setAccessible( true );
+			$args = array( &$settings );
+			$method->invokeArgs( null, $args );
+			$this->assertFalse( $settings['enabled'] );
+		}
+
+		/**
+		 * @runInSeparateProcess
+		 */
 		public function test_save_updates_option_and_config_together(): void {
 			$base = sys_get_temp_dir() . '/cosmic-life-' . bin2hex( random_bytes( 4 ) );
 			$dir  = $base . '/cache';

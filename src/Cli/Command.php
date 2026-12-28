@@ -157,7 +157,7 @@ class Command {
 			(int) $result['kept'],
 			(int) $result['dropped'],
 			(int) $result['bytes'],
-			(int) $result['total_bytes'] > 0 ? 100 * (int) $result['kept'] / max( 1, (int) $result['kept'] + (int) $result['dropped'] ) : 0,
+			self::analyzed_css_percent( $result ),
 			count( (array) $result['urls'] ),
 			(string) ( $result['elapsed'] ?? '?' )
 		) );
@@ -175,11 +175,26 @@ class Command {
 
 		$this->require_confirmation( $assoc_args, 'apply the generated critical CSS' );
 
-		if ( \CosmicCache\Optimization\CriticalCSS::applyDraft( Config::load() ) ) {
+		if ( \CosmicCache\Optimization\CriticalCSS::applyDraft( Config::loadWithoutIntegrations() ) ) {
 			\WP_CLI::success( 'Critical CSS applied (previous snippet kept for revert).' );
 		} else {
 			\WP_CLI::error( 'Could not apply the draft.' );
 		}
+	}
+
+	/**
+	 * Percentage of analyzed CSS kept in the draft (bytes-based).
+	 *
+	 * @param array<string,mixed> $result CriticalGenerator::run() result.
+	 * @return float
+	 */
+	private static function analyzed_css_percent( array $result ): float {
+		$total = (int) ( $result['total_bytes'] ?? 0 );
+		if ( $total <= 0 ) {
+			return 0.0;
+		}
+		$bytes = (int) ( $result['bytes'] ?? 0 );
+		return min( 100.0, max( 0.0, 100.0 * $bytes / $total ) );
 	}
 
 	/**
@@ -198,9 +213,12 @@ class Command {
 			\WP_CLI::error( 'Usage: wp cosmic debug on|off' );
 		}
 
-		$settings       = Config::load();
+		$settings          = Config::loadWithoutIntegrations();
 		$settings['debug'] = ( 'on' === $state );
-		Config::save( $settings );
+		if ( ! Config::save( $settings ) ) {
+			\WP_CLI::error( 'Could not write the compiled configuration. Check cache directory permissions.' );
+			return;
+		}
 
 		\WP_CLI::success( 'Debug logging ' . ( $settings['debug'] ? 'enabled' : 'disabled' ) . '.' );
 	}

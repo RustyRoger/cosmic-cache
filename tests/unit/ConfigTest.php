@@ -119,6 +119,35 @@ class ConfigTest extends TestCase {
 		$this->assertSame( 'php', Config::sanitize( array( 'serve_method' => '../etc/passwd' ) )['serve_method'] );
 	}
 
+	public function test_sanitize_object_cache_settings_whitelists_backend_port_host_prefix(): void {
+		$clean = Config::sanitize(
+			array(
+				'object_cache_backend' => 'foo',
+				'object_cache_port'    => '99999',
+				'object_cache_host'    => "evil.com/path\n",
+				'object_cache_prefix'  => 'foo*bar?[x]',
+			)
+		);
+
+		$this->assertSame( 'redis', $clean['object_cache_backend'] );
+		$this->assertSame( 6379, $clean['object_cache_port'] );
+		$this->assertSame( '127.0.0.1', $clean['object_cache_host'] );
+		$this->assertSame( 'foobarx', $clean['object_cache_prefix'] );
+
+		$clean = Config::sanitize(
+			array(
+				'object_cache_backend' => 'APCU',
+				'object_cache_port'    => '0',
+				'object_cache_host'    => 'Redis.Example.COM',
+				'object_cache_prefix'  => 'site_1-ok',
+			)
+		);
+		$this->assertSame( 'apcu', $clean['object_cache_backend'] );
+		$this->assertSame( 6379, $clean['object_cache_port'] );
+		$this->assertSame( 'redis.example.com', $clean['object_cache_host'] );
+		$this->assertSame( 'site_1-ok', $clean['object_cache_prefix'] );
+	}
+
 	/**
 	 * @runInSeparateProcess
 	 */
@@ -221,6 +250,22 @@ class ConfigTest extends TestCase {
 		$loaded = Config::load();
 		$this->assertIsArray( $loaded );
 		$this->assertArrayHasKey( 'enabled', $loaded );
+	}
+
+	public function test_load_without_integrations_keeps_runtime_rules_out_of_stored_settings(): void {
+		add_filter( 'cosmic_cache_settings', static function ( $settings ) {
+			$settings['cache_cookies'][] = 'woocommerce_items_in_cart';
+			$settings['exclude_urls'][]  = '/checkout';
+			return $settings;
+		} );
+
+		$resolved = Config::load();
+		$raw      = Config::loadWithoutIntegrations();
+
+		$this->assertContains( 'woocommerce_items_in_cart', $resolved['cache_cookies'] );
+		$this->assertContains( '/checkout', $resolved['exclude_urls'] );
+		$this->assertNotContains( 'woocommerce_items_in_cart', $raw['cache_cookies'] );
+		$this->assertNotContains( '/checkout', $raw['exclude_urls'] );
 	}
 
 	/**

@@ -79,6 +79,43 @@ class AdminTest extends TestCase {
 		$this->assertSame( 3600, $out['ttl'] );
 	}
 
+	public function test_sanitize_does_not_persist_integration_rules(): void {
+		$GLOBALS['cosmic_test_options'] = array();
+		GLOBALS_filters_clear();
+		add_filter( 'cosmic_cache_settings', static function ( $settings ) {
+			$settings['cache_cookies'][] = 'woocommerce_items_in_cart';
+			$settings['exclude_urls'][]  = '/checkout';
+			return $settings;
+		} );
+
+		$page = new SettingsPage();
+		$out  = $page->sanitize( array( 'enabled' => '1', 'ttl' => '3600' ) );
+
+		$this->assertNotContains( 'woocommerce_items_in_cart', $out['cache_cookies'] );
+		$this->assertNotContains( '/checkout', $out['exclude_urls'] );
+		GLOBALS_filters_clear();
+	}
+
+	public function test_current_tab_ignores_non_scalar_tab_parameter(): void {
+		$page = new SettingsPage();
+		$ref  = new \ReflectionMethod( SettingsPage::class, 'current_tab' );
+		$ref->setAccessible( true );
+		$previous = $_GET;
+
+		try {
+			$_GET['tab'] = array( 'x' );
+			$this->assertSame( 'page-cache', $ref->invoke( $page ) );
+
+			$_GET['tab'] = 'cdn';
+			$this->assertSame( 'cdn', $ref->invoke( $page ) );
+
+			$_GET['tab'] = 'not-a-tab';
+			$this->assertSame( 'page-cache', $ref->invoke( $page ) );
+		} finally {
+			$_GET = $previous;
+		}
+	}
+
 	public function test_html_purge_keys_cover_pipeline_and_critical(): void {
 		$keys = SettingsPage::html_purge_keys();
 

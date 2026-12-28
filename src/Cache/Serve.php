@@ -188,10 +188,11 @@ final class Serve {
 	 * @return void
 	 */
 	private static function applyConstants( array &$settings ): void {
-		if ( defined( 'COSMIC_CACHE_ENABLE' ) && COSMIC_CACHE_ENABLE ) {
-			$settings['enabled'] = true;
-		} elseif ( defined( 'COSMIC_CACHE_DISABLE' ) && COSMIC_CACHE_DISABLE ) {
+		// COSMIC_CACHE_DISABLE is a hard kill-switch and wins over ENABLE.
+		if ( defined( 'COSMIC_CACHE_DISABLE' ) && COSMIC_CACHE_DISABLE ) {
 			$settings['enabled'] = false;
+		} elseif ( defined( 'COSMIC_CACHE_ENABLE' ) && COSMIC_CACHE_ENABLE ) {
+			$settings['enabled'] = true;
 		}
 
 		if ( defined( 'COSMIC_CACHE_TTL' ) ) {

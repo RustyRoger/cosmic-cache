@@ -146,7 +146,7 @@ final class PurgeController {
 			);
 		}
 
-		if ( \CosmicCache\Optimization\CriticalCSS::applyDraft( \CosmicCache\Config::load() ) ) {
+		if ( \CosmicCache\Optimization\CriticalCSS::applyDraft( \CosmicCache\Config::loadWithoutIntegrations() ) ) {
 			wp_send_json_success( array( 'message' => __( 'Critical CSS applied (previous snippet kept for revert).', 'cosmic-cache' ) ) );
 		}
 

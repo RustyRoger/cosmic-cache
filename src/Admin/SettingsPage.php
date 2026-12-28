@@ -157,7 +157,7 @@ final class SettingsPage {
 			return;
 		}
 
-		$tab    = isset( $_GET['tab'] ) && isset( $this->tabs[ $_GET['tab'] ] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'page-cache';
+		$tab    = $this->current_tab();
 		$url    = admin_url( 'options-general.php?page=cosmic-cache' );
 		$active = $tab;
 
@@ -175,7 +175,7 @@ final class SettingsPage {
 		echo '<form method="post" action="options.php">';
 		settings_fields( 'cosmic_cache' );
 
-		$settings = Config::load();
+		$settings = Config::loadWithoutIntegrations();
 		$view     = self::view_for( $tab );
 		if ( is_file( $view ) ) {
 			include $view;
@@ -187,6 +187,18 @@ final class SettingsPage {
 
 		echo '</form>';
 		echo '</div>';
+	}
+
+	/**
+	 * Resolve the current tab from the query string, ignoring non-scalar
+	 * values (e.g. ?tab[]=x) instead of throwing a PHP 8 TypeError.
+	 *
+	 * @return string
+	 */
+	private function current_tab(): string {
+		$raw = isset( $_GET['tab'] ) ? wp_unslash( $_GET['tab'] ) : '';
+		$tab = is_string( $raw ) ? sanitize_key( $raw ) : '';
+		return isset( $this->tabs[ $tab ] ) ? $tab : 'page-cache';
 	}
 
 	/**

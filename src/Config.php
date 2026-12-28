@@ -152,6 +152,17 @@ final class Config {
 	 * @return array<string,mixed>
 	 */
 	public static function load(): array {
+		return self::applyIntegrationFilters( self::loadWithoutIntegrations() );
+	}
+
+	/**
+	 * Load settings without integration-driven rules. Used by admin/CLI forms
+	 * and mutation paths so integration defaults are never persisted into the
+	 * stored option.
+	 *
+	 * @return array<string,mixed>
+	 */
+	public static function loadWithoutIntegrations(): array {
 		if ( ! function_exists( 'get_option' ) ) {
 			return self::defaults();
 		}
@@ -161,7 +172,7 @@ final class Config {
 			$stored = array();
 		}
 
-		return self::applyIntegrationFilters( self::merge( self::defaults(), $stored ) );
+		return self::merge( self::defaults(), $stored );
 	}
 
 	/**
@@ -190,10 +201,12 @@ final class Config {
 	public static function runtime(): array {
 		$settings = self::load();
 
-		if ( defined( 'COSMIC_CACHE_ENABLE' ) && COSMIC_CACHE_ENABLE ) {
-			$settings['enabled'] = true;
-		} elseif ( defined( 'COSMIC_CACHE_DISABLE' ) && COSMIC_CACHE_DISABLE ) {
+		// COSMIC_CACHE_DISABLE is a hard kill-switch: it always wins over
+		// COSMIC_CACHE_ENABLE when both are defined.
+		if ( defined( 'COSMIC_CACHE_DISABLE' ) && COSMIC_CACHE_DISABLE ) {
 			$settings['enabled'] = false;
+		} elseif ( defined( 'COSMIC_CACHE_ENABLE' ) && COSMIC_CACHE_ENABLE ) {
+			$settings['enabled'] = true;
 		}
 
 		if ( defined( 'COSMIC_CACHE_TTL' ) ) {
@@ -313,6 +326,25 @@ final class Config {
 		if ( ! in_array( (string) $clean['serve_method'], $methods, true ) ) {
 			$clean['serve_method'] = 'php';
 		}
+
+		// Object cache connection fields: whitelist backend, clamp port,
+		// validate host and strip wildcard/control characters from prefix.
+		$clean['object_cache_backend'] = strtolower( trim( (string) $clean['object_cache_backend'] ) );
+		if ( ! in_array( $clean['object_cache_backend'], array( 'redis', 'apcu' ), true ) ) {
+			$clean['object_cache_backend'] = 'redis';
+		}
+		$port = (int) $clean['object_cache_port'];
+		if ( $port < 1 || $port > 65535 ) {
+			$port = 6379;
+		}
+		$clean['object_cache_port'] = $port;
+		$host = trim( (string) $clean['object_cache_host'] );
+		if ( '' === $host || 1 !== preg_match( '/^[A-Za-z0-9._:\-\[\]]+$/', $host ) ) {
+			$host = '127.0.0.1';
+		}
+		$clean['object_cache_host'] = strtolower( $host );
+		$prefix = preg_replace( '/[^A-Za-z0-9_.\-]/', '', (string) $clean['object_cache_prefix'] ) ?? '';
+		$clean['object_cache_prefix'] = substr( $prefix, 0, 64 );
 
 		return $clean;
 	}

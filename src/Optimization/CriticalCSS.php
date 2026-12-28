@@ -232,7 +232,7 @@ final class CriticalCSS {
 			return false;
 		}
 
-		$settings = \CosmicCache\Config::load();
+		$settings = \CosmicCache\Config::loadWithoutIntegrations();
 		$settings['critical_css'] = $prev;
 		if ( ! \CosmicCache\Config::save( $settings ) ) {
 			return false;

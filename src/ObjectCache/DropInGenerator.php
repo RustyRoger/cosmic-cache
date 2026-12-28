@@ -34,7 +34,11 @@ final class DropInGenerator {
 			return self::remove_if_cosmic();
 		}
 
-		$backend = (string) ( $settings['object_cache_backend'] ?? 'redis' );
+		$backend = strtolower( trim( (string) ( $settings['object_cache_backend'] ?? 'redis' ) ) );
+		if ( ! in_array( $backend, array( 'redis', 'apcu' ), true ) ) {
+			\CosmicCache\Config::debug( 'object-cache', 'Unknown object-cache backend requested; refusing to generate drop-in' );
+			return false;
+		}
 
 		if ( 'redis' === $backend && ! class_exists( 'Redis' ) ) {
 			\CosmicCache\Config::debug( 'object-cache', 'Redis backend requested but ext-redis is not installed' );
@@ -53,8 +57,8 @@ final class DropInGenerator {
 
 		$config = array(
 			'backend' => $backend,
-			'host'    => (string) ( $settings['object_cache_host'] ?? '127.0.0.1' ),
-			'port'    => (int) ( $settings['object_cache_port'] ?? 6379 ),
+			'host'    => self::host( $settings ),
+			'port'    => self::port( $settings ),
 			'timeout' => 0.2,
 			'prefix'  => self::prefix( $settings ),
 		);
@@ -102,7 +106,7 @@ final class DropInGenerator {
 		}
 		try {
 			$redis = new \Redis();
-			if ( ! $redis->connect( (string) ( $settings['object_cache_host'] ?? '127.0.0.1' ), (int) ( $settings['object_cache_port'] ?? 6379 ), 1.0 ) ) {
+			if ( ! $redis->connect( self::host( $settings ), self::port( $settings ), 1.0 ) ) {
 				return;
 			}
 $it    = null;
@@ -143,6 +147,31 @@ $it    = null;
 	}
 
 	/**
+	 * Validate a configured Redis/APCu host.
+	 *
+	 * @param array<string,mixed> $settings
+	 * @return string
+	 */
+	private static function host( array $settings ): string {
+		$host = trim( (string) ( $settings['object_cache_host'] ?? '127.0.0.1' ) );
+		if ( '' === $host || 1 !== preg_match( '/^[A-Za-z0-9._:\-\[\]]+$/', $host ) ) {
+			return '127.0.0.1';
+		}
+		return strtolower( $host );
+	}
+
+	/**
+	 * Validate a configured Redis port.
+	 *
+	 * @param array<string,mixed> $settings
+	 * @return int
+	 */
+	private static function port( array $settings ): int {
+		$port = (int) ( $settings['object_cache_port'] ?? 6379 );
+		return ( $port >= 1 && $port <= 65535 ) ? $port : 6379;
+	}
+
+	/**
 	 * Stable prefix: setting override, else derived from DB_NAME.
 	 *
 	 * @param array<string,mixed> $settings
@@ -150,11 +179,13 @@ $it    = null;
 	 */
 	private static function prefix( array $settings ): string {
 		$prefix = trim( (string) ( $settings['object_cache_prefix'] ?? '' ) );
+		$prefix = preg_replace( '/[^A-Za-z0-9_.\-]/', '', $prefix ) ?? '';
+		$prefix = substr( $prefix, 0, 64 );
 		if ( '' !== $prefix ) {
 			return 'cosmic_' . $prefix;
 		}
 
-		$db = defined( 'DB_NAME' ) ? DB_NAME : 'wp';
-		return 'cosmic_' . $db;
+		$db = defined( 'DB_NAME' ) ? preg_replace( '/[^A-Za-z0-9_.\-]/', '', (string) DB_NAME ) : 'wp';
+		return 'cosmic_' . ( '' !== (string) $db ? $db : 'wp' );
 	}
 }

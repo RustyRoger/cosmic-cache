@@ -19,11 +19,28 @@ namespace { // phpcs:ignore
 			public static $error_called = false;
 			/** @var string */
 			public static $last_error = '';
+			/** @var bool */
+			public static $success_called = false;
+			/** @var string */
+			public static $last_success = '';
+			/** @var array<int,string> */
+			public static $logs = array();
 
 			public static function error( $message = '' ) {
 				self::$error_called = true;
 				self::$last_error   = (string) $message;
 			}
+
+			public static function success( $message = '' ) {
+				self::$success_called = true;
+				self::$last_success   = (string) $message;
+			}
+
+			public static function log( $message = '' ) {
+				self::$logs[] = (string) $message;
+			}
+
+			public static function warning( $message = '' ) {}
 		}
 	}
 }
@@ -49,6 +66,9 @@ namespace CosmicCache\Tests {
 			$GLOBALS['cosmic_test_user_can']   = true;
 			\WP_CLI::$error_called             = false;
 			\WP_CLI::$last_error               = '';
+			\WP_CLI::$success_called           = false;
+			\WP_CLI::$last_success             = '';
+			\WP_CLI::$logs                     = array();
 		}
 
 		protected function tearDown(): void {
@@ -257,6 +277,37 @@ namespace CosmicCache\Tests {
 				@rmdir( $victim );
 				@rmdir( $base );
 			}
+		}
+
+		/**
+		 * @runInSeparateProcess
+		 */
+		public function test_cli_debug_fails_when_compile_fails(): void {
+			$base    = sys_get_temp_dir() . '/cosmic-cli-' . bin2hex( random_bytes( 4 ) );
+			$blocked = $base . '/blocked';
+			mkdir( $base, 0755, true );
+			file_put_contents( $blocked, 'not a directory' );
+			define( 'COSMIC_CACHE_DIR', $blocked );
+			$GLOBALS['cosmic_test_options'] = array();
+
+			try {
+				( new Command() )->debug( array( 'on' ), array() );
+
+				$this->assertTrue( \WP_CLI::$error_called );
+				$this->assertFalse( \WP_CLI::$success_called );
+			} finally {
+				@unlink( $blocked );
+				@rmdir( $base );
+			}
+		}
+
+		public function test_cli_critical_css_percentage_uses_bytes(): void {
+			$method = new \ReflectionMethod( Command::class, 'analyzed_css_percent' );
+			$method->setAccessible( true );
+
+			$this->assertEqualsWithDelta( 50.0, $method->invoke( null, array( 'bytes' => 500, 'total_bytes' => 1000, 'kept' => 90, 'dropped' => 10 ) ), 0.001 );
+			$this->assertSame( 0.0, $method->invoke( null, array( 'bytes' => 100, 'total_bytes' => 0 ) ) );
+			$this->assertSame( 100.0, $method->invoke( null, array( 'bytes' => 1200, 'total_bytes' => 1000 ) ) );
 		}
 
 		public function test_object_cache_dropin_flush_is_prefix_scoped(): void {
