@@ -77,6 +77,16 @@ final class PageCache {
 			$settings = \CosmicCache\Config::runtime();
 			$env      = Vary::requestEnv();
 
+			// The status can change after template_redirect priority 0 (for
+			// example wp_die(), status_header() or a redirect emitted by a
+			// later hook): never store non-200/redirect/private responses.
+			if ( $this->responseIsNotCacheable() ) {
+				return $html;
+			}
+			if ( Bypass::shouldBypassCapture( $settings ) ) {
+				return $html;
+			}
+
 			// Resolve the blog segment exactly like the hot path so stored and
 			// served files match (blogId() returns 0 on single-site → no segment).
 			$file = Vary::resolveFile( $settings, $env, Vary::blogId( $settings, (string) $env['host'] ) );
@@ -113,6 +123,36 @@ final class PageCache {
 		}
 
 		return $html;
+	}
+
+	/**
+	 * Final response guard: only 200 responses without redirect/private
+	 * headers may be stored.
+	 *
+	 * @return bool
+	 */
+	private function responseIsNotCacheable(): bool {
+		if ( function_exists( 'http_response_code' ) ) {
+			$status = http_response_code();
+			if ( false !== $status && 200 !== (int) $status ) {
+				return true;
+			}
+		}
+
+		if ( function_exists( 'headers_list' ) ) {
+			foreach ( (array) headers_list() as $header ) {
+				$lower = strtolower( (string) $header );
+				if ( 0 === strpos( $lower, 'location:' ) ) {
+					return true;
+				}
+				if ( 0 === strpos( $lower, 'cache-control:' )
+					&& ( false !== strpos( $lower, 'no-store' ) || false !== strpos( $lower, 'private' ) ) ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
 	}
 
 	/**

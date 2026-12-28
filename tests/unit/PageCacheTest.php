@@ -59,5 +59,38 @@ namespace CosmicCache\Tests { // phpcs:ignore
 			// request did not fatal.
 			$this->assertSame( $level, ob_get_level() );
 		}
+
+		/**
+		 * @runInSeparateProcess
+		 */
+		public function test_capture_does_not_store_non_200_or_redirect_responses(): void {
+			$cache = new PageCache();
+			$file  = \CosmicCache\Cache\Vary::resolveFile(
+				\CosmicCache\Config::runtime(),
+				\CosmicCache\Cache\Vary::requestEnv(),
+				0
+			);
+			@unlink( $file );
+
+			try {
+				http_response_code( 403 );
+				$out = $cache->capture( '<html><body>Forbidden</body></html>' );
+				$this->assertStringContainsString( 'Forbidden', $out );
+				$this->assertFileDoesNotExist( $file );
+
+				http_response_code( 302 );
+				$cache->capture( '<html><body>Redirect</body></html>' );
+				$this->assertFileDoesNotExist( $file );
+
+				http_response_code( 200 );
+				$cache->capture( '<html><body>OK page</body></html>' );
+				$this->assertFileExists( $file );
+			} finally {
+				http_response_code( 200 );
+				@unlink( $file );
+				@unlink( $file . '.gz' );
+				@unlink( $file . '.br' );
+			}
+		}
 	}
 }
