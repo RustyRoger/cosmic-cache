@@ -108,12 +108,12 @@ final class Plugin {
 	 */
 	public function deactivate(): void {
 		$advanced = WP_CONTENT_DIR . '/advanced-cache.php';
-		if ( is_file( $advanced ) && false !== strpos( (string) @file_get_contents( $advanced ), 'Cosmic Cache' ) ) {
+		if ( is_file( $advanced ) && ! is_link( $advanced ) && $this->advanced_dropin_is_cosmic() ) {
 			@unlink( $advanced );
 		}
 
 		$object = WP_CONTENT_DIR . '/object-cache.php';
-		if ( is_file( $object ) && false !== strpos( (string) @file_get_contents( $object ), 'Cosmic Cache' ) ) {
+		if ( is_file( $object ) && ! is_link( $object ) && \CosmicCache\ObjectCache\Status::dropin_is_cosmic() ) {
 			@unlink( $object );
 		}
 
@@ -464,7 +464,11 @@ final class Plugin {
 	 * @return void
 	 */
 	private function delete_tree( string $dir ): void {
-		if ( ! is_dir( $dir ) ) {
+		if ( is_link( $dir ) || ! is_dir( $dir ) ) {
+			return;
+		}
+		clearstatcache( true, $dir );
+		if ( is_link( $dir ) ) {
 			return;
 		}
 		$items = scandir( $dir );

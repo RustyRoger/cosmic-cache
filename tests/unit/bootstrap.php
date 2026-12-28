@@ -142,6 +142,44 @@ if ( ! function_exists( 'do_action' ) ) {
 	function do_action() {}
 }
 
+if ( ! function_exists( 'is_admin' ) ) {
+	function is_admin() {
+		return (bool) ( $GLOBALS['cosmic_test_is_admin'] ?? false );
+	}
+}
+
+if ( ! function_exists( 'wp_installing' ) ) {
+	function wp_installing() {
+		return (bool) ( $GLOBALS['cosmic_test_wp_installing'] ?? false );
+	}
+}
+
+if ( ! function_exists( 'current_user_can' ) ) {
+	function current_user_can( $cap ) {
+		return (bool) ( $GLOBALS['cosmic_test_user_can'] ?? true );
+	}
+}
+
+if ( ! function_exists( 'wp_next_scheduled' ) ) {
+	function wp_next_scheduled( $hook ) {
+		return $GLOBALS['cosmic_test_cron'][ $hook ] ?? false;
+	}
+}
+
+if ( ! function_exists( 'wp_schedule_event' ) ) {
+	function wp_schedule_event( $timestamp, $recurrence, $hook ) {
+		$GLOBALS['cosmic_test_cron'][ $hook ] = $timestamp;
+		return true;
+	}
+}
+
+if ( ! function_exists( 'wp_clear_scheduled_hook' ) ) {
+	function wp_clear_scheduled_hook( $hook ) {
+		unset( $GLOBALS['cosmic_test_cron'][ $hook ] );
+		return true;
+	}
+}
+
 if ( ! function_exists( 'get_option' ) ) {
 	function get_option( $option, $default = false ) {
 		$store = isset( $GLOBALS['cosmic_test_options'] ) ? $GLOBALS['cosmic_test_options'] : array();

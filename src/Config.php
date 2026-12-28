@@ -340,6 +340,20 @@ final class Config {
 	}
 
 	/**
+	 * Whether the cache root directory is safe to write into.
+	 *
+	 * A symlink at the cache root is rejected outright: purge/GC/deactivate
+	 * and web-access guard writes must never follow it outside wp-content.
+	 *
+	 * @return bool
+	 * @phpstan-impure
+	 */
+	public static function cacheRootIsSafe(): bool {
+		$dir = self::cacheDir();
+		return '' !== $dir && ! is_link( $dir );
+	}
+
+	/**
 	 * Ensure the cache root exists and is writable by the web server.
 	 *
 	 * When the plugin is activated via wp-cli (often as root in containers) the
@@ -351,7 +365,14 @@ final class Config {
 	 */
 	public static function ensureCacheDir(): bool {
 		$dir = self::cacheDir();
+		if ( ! self::cacheRootIsSafe() ) {
+			return false;
+		}
 		if ( ! is_dir( $dir ) && ! @mkdir( $dir, 0755, true ) && ! is_dir( $dir ) ) {
+			return false;
+		}
+		clearstatcache( true, $dir );
+		if ( ! self::cacheRootIsSafe() || ! is_dir( $dir ) ) {
 			return false;
 		}
 
@@ -376,7 +397,7 @@ final class Config {
 	 * @return void
 	 */
 	private static function writeWebAccessGuard( string $dir ): void {
-		if ( '' === $dir ) {
+		if ( '' === $dir || is_link( $dir ) || ! is_dir( $dir ) ) {
 			return;
 		}
 
@@ -407,8 +428,10 @@ final class Config {
 			. "  </system.webServer>\n"
 			. "</configuration>\n";
 
-		@file_put_contents( $dir . '/.htaccess', $htaccess, LOCK_EX );
-		@file_put_contents( $dir . '/web.config', $webconfig, LOCK_EX );
+		// Atomic writes replace a planted .htaccess/web.config symlink instead of
+		// following it and overwriting an external file.
+		self::atomicWrite( $dir . '/.htaccess', $htaccess );
+		self::atomicWrite( $dir . '/web.config', $webconfig );
 	}
 
 	/**

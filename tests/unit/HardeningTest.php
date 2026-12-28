@@ -32,6 +32,7 @@ namespace CosmicCache\Tests {
 
 	use CosmicCache\Cache\Serve;
 	use CosmicCache\Cli\Command;
+	use CosmicCache\Config;
 	use CosmicCache\Plugin;
 	use PHPUnit\Framework\TestCase;
 
@@ -174,6 +175,88 @@ namespace CosmicCache\Tests {
 			@unlink( $outside . '/keep.txt' );
 			@rmdir( $outside );
 			@rmdir( $base );
+		}
+
+		public function test_deactivate_preserves_foreign_dropins_mentioning_cosmic_cache(): void {
+			$advanced = WP_CONTENT_DIR . '/advanced-cache.php';
+			$object   = WP_CONTENT_DIR . '/object-cache.php';
+			$foreign  = "<?php\n// Cosmic Cache is mentioned here by a third party.\n";
+
+			$prev_owns = get_option( 'cosmic_cache_owns_wp_cache', 0 );
+			$this->assertTrue( Config::ensureCacheDir() );
+			file_put_contents( $advanced, $foreign );
+			file_put_contents( $object, $foreign );
+			update_option( 'cosmic_cache_owns_wp_cache', 0, false );
+
+			try {
+				Plugin::instance()->deactivate();
+				$this->assertFileExists( $advanced );
+				$this->assertFileExists( $object );
+				$this->assertSame( $foreign, file_get_contents( $advanced ) );
+				$this->assertSame( $foreign, file_get_contents( $object ) );
+			} finally {
+				@unlink( $advanced );
+				@unlink( $object );
+				update_option( 'cosmic_cache_owns_wp_cache', $prev_owns, false );
+			}
+		}
+
+		public function test_deactivate_removes_only_cosmic_dropins(): void {
+			$advanced = WP_CONTENT_DIR . '/advanced-cache.php';
+			$object   = WP_CONTENT_DIR . '/object-cache.php';
+
+			$prev_owns = get_option( 'cosmic_cache_owns_wp_cache', 0 );
+			$this->assertTrue( Config::ensureCacheDir() );
+			file_put_contents( $advanced, "<?php\n/* Cosmic Cache — advanced-cache drop-in. */\n" );
+			file_put_contents( $object, "<?php\n/* COSMIC_CACHE_GENERATED */\n" );
+			update_option( 'cosmic_cache_owns_wp_cache', 0, false );
+
+			try {
+				Plugin::instance()->deactivate();
+				$this->assertFileDoesNotExist( $advanced );
+				$this->assertFileDoesNotExist( $object );
+			} finally {
+				@unlink( $advanced );
+				@unlink( $object );
+				update_option( 'cosmic_cache_owns_wp_cache', $prev_owns, false );
+			}
+		}
+
+		/**
+		 * @runInSeparateProcess
+		 */
+		public function test_cache_root_symlink_is_rejected_by_guard_and_delete_tree(): void {
+			$base    = sys_get_temp_dir() . '/cosmic-symroot-' . bin2hex( random_bytes( 4 ) );
+			$victim  = $base . '/victim';
+			$link    = $base . '/cache';
+			mkdir( $base, 0755, true );
+			mkdir( $victim, 0755, true );
+			file_put_contents( $victim . '/keep.txt', 'precious' );
+			file_put_contents( $victim . '/.htaccess', 'original' );
+			symlink( $victim, $link );
+			define( 'COSMIC_CACHE_DIR', $link );
+
+			try {
+				$this->assertFalse( Config::cacheRootIsSafe() );
+				$this->assertFalse( Config::ensureCacheDir() );
+				$this->assertSame( 'original', file_get_contents( $victim . '/.htaccess' ) );
+				$this->assertFileExists( $victim . '/keep.txt' );
+
+				$plugin = ( new \ReflectionClass( Plugin::class ) )->newInstanceWithoutConstructor();
+				$method = new \ReflectionMethod( Plugin::class, 'delete_tree' );
+				$method->setAccessible( true );
+				$method->invoke( $plugin, $link );
+
+				$this->assertFileExists( $victim . '/keep.txt' );
+				$this->assertSame( 'precious', file_get_contents( $victim . '/keep.txt' ) );
+				$this->assertTrue( is_link( $link ) );
+			} finally {
+				@unlink( $link );
+				@unlink( $victim . '/keep.txt' );
+				@unlink( $victim . '/.htaccess' );
+				@rmdir( $victim );
+				@rmdir( $base );
+			}
 		}
 
 		public function test_object_cache_dropin_flush_is_prefix_scoped(): void {
