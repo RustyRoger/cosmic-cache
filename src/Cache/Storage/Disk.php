@@ -80,7 +80,7 @@ final class Disk {
 	 */
 	public static function gc( array $settings, int $max_files = 1000, ?string $root = null, int $cap = self::MAX_FILES ): int {
 		$root = $root ?? \CosmicCache\Cache\Vary::cacheRoot();
-		if ( '' === $root || ! is_dir( $root ) ) {
+		if ( '' === $root || is_link( $root ) || ! is_dir( $root ) ) {
 			return 0;
 		}
 
@@ -144,6 +144,9 @@ final class Disk {
 	 * @return array<int,string> File paths, oldest first.
 	 */
 	private static function over_cap_entries( string $root, int $cap ): array {
+		if ( '' === $root || is_link( $root ) || ! is_dir( $root ) ) {
+			return array();
+		}
 		$entries = array();
 
 		$iterator = new \RecursiveIteratorIterator(

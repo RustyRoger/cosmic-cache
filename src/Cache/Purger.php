@@ -173,7 +173,7 @@ final class Purger {
 	 */
 	public function purge_all(): int {
 		$root = Vary::cacheRoot();
-		if ( '' === $root || ! is_dir( $root ) ) {
+		if ( '' === $root || ! Vary::cacheRootIsSafe() || ! is_dir( $root ) ) {
 			return 0;
 		}
 
@@ -241,6 +241,9 @@ final class Purger {
 
 		$files   = array();
 		$root    = Vary::cacheRoot();
+		if ( '' === $root || ! Vary::cacheRootIsSafe() ) {
+			return 0;
+		}
 		$dir     = $root . '/' . $env['scheme'] . '/' . $env['host'] . ( $blog_id ? '/' . $blog_id : '' );
 
 		// 1. Exact URL + base URL (no query).
@@ -292,7 +295,7 @@ final class Purger {
 	public function purge_prefix( string $prefix, ?array $settings = null ): int {
 		$settings = $settings ?? \CosmicCache\Config::runtime();
 		$root     = Vary::cacheRoot();
-		if ( '' === $root || '' === $prefix || ! is_dir( $root ) ) {
+		if ( '' === $root || '' === $prefix || ! Vary::cacheRootIsSafe() || ! is_dir( $root ) ) {
 			return 0;
 		}
 
@@ -334,7 +337,7 @@ final class Purger {
 	public function purge_regex( string $pattern, ?array $settings = null, int $max = 5000 ): int {
 		$settings = $settings ?? \CosmicCache\Config::runtime();
 		$root     = Vary::cacheRoot();
-		if ( '' === $root || '' === $pattern || ! is_dir( $root ) ) {
+		if ( '' === $root || '' === $pattern || ! Vary::cacheRootIsSafe() || ! is_dir( $root ) ) {
 			return 0;
 		}
 

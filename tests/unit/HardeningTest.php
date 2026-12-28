@@ -47,7 +47,10 @@ namespace { // phpcs:ignore
 
 namespace CosmicCache\Tests {
 
+	use CosmicCache\Cache\Purger;
 	use CosmicCache\Cache\Serve;
+	use CosmicCache\Cache\Storage\Disk;
+	use CosmicCache\Cache\Vary;
 	use CosmicCache\Cli\Command;
 	use CosmicCache\Config;
 	use CosmicCache\Plugin;
@@ -308,6 +311,46 @@ namespace CosmicCache\Tests {
 			$this->assertEqualsWithDelta( 50.0, $method->invoke( null, array( 'bytes' => 500, 'total_bytes' => 1000, 'kept' => 90, 'dropped' => 10 ) ), 0.001 );
 			$this->assertSame( 0.0, $method->invoke( null, array( 'bytes' => 100, 'total_bytes' => 0 ) ) );
 			$this->assertSame( 100.0, $method->invoke( null, array( 'bytes' => 1200, 'total_bytes' => 1000 ) ) );
+		}
+
+		/**
+		 * @runInSeparateProcess
+		 */
+		public function test_purge_and_gc_refuse_symlinked_cache_root(): void {
+			$base   = sys_get_temp_dir() . '/cosmic-symops-' . bin2hex( random_bytes( 4 ) );
+			$victim = $base . '/victim';
+			$link   = $base . '/cache';
+			mkdir( $base, 0755, true );
+			mkdir( $victim . '/https/example.com', 0755, true );
+			file_put_contents( $victim . '/https/example.com/a.html', 'cached' );
+			file_put_contents( $victim . '/config.php', 'config' );
+			file_put_contents( $victim . '/keep.txt', 'precious' );
+			symlink( $victim, $link );
+			define( 'COSMIC_CACHE_DIR', $link );
+
+			try {
+				$purger = new Purger();
+				$this->assertSame( 0, $purger->purge_all() );
+				$this->assertSame( 0, $purger->purge_prefix( 'https/example.com' ) );
+				$this->assertSame( 0, $purger->purge_regex( '#a\.html$#' ) );
+				$this->assertSame( 0, $purger->purge_url( 'https://example.com/a/', array( 'cache_whitelist_query' => array() ) ) );
+				$this->assertSame( 0, Disk::gc( array( 'ttl' => 1, 'gzip' => false, 'brotli' => false ), 100, $link ) );
+				$this->assertFalse( Vary::cacheRootIsSafe() );
+
+				$this->assertFileExists( $victim . '/https/example.com/a.html' );
+				$this->assertFileExists( $victim . '/config.php' );
+				$this->assertSame( 'precious', file_get_contents( $victim . '/keep.txt' ) );
+				$this->assertTrue( is_link( $link ) );
+			} finally {
+				@unlink( $link );
+				@unlink( $victim . '/https/example.com/a.html' );
+				@rmdir( $victim . '/https/example.com' );
+				@rmdir( $victim . '/https' );
+				@unlink( $victim . '/config.php' );
+				@unlink( $victim . '/keep.txt' );
+				@rmdir( $victim );
+				@rmdir( $base );
+			}
 		}
 
 		public function test_object_cache_dropin_flush_is_prefix_scoped(): void {

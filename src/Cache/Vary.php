@@ -124,6 +124,16 @@ final class Vary {
 	}
 
 	/**
+	 * Is the cache root safe to traverse/delete (not a symlink)?
+	 *
+	 * @return bool
+	 */
+	public static function cacheRootIsSafe(): bool {
+		$root = self::cacheRoot();
+		return '' !== $root && ! is_link( $root );
+	}
+
+	/**
 	 * Resolve the blog id for a host on the hot path. Single-site installs and
 	 * unknown hosts resolve to 0 (no blog segment in the file path).
 	 *
