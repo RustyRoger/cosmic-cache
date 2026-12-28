@@ -123,6 +123,7 @@ Constants (optional, applied at runtime on top of stored settings):
 | `COSMIC_CACHE_TTL` | Cache lifetime in seconds |
 | `COSMIC_CACHE_DIR` | Override the cache directory (default `WP_CONTENT_DIR/cache/cosmic`) |
 | `COSMIC_CACHE_DEBUG` | Enable debug logging |
+| `COSMIC_CACHE_TRUSTED_PROXIES` | Comma-separated proxy IPs/CIDRs allowed to set `X-Forwarded-Proto` |
 | `COSMIC_CACHE_ALLOW_MULTISITE` | Opt in to running on multisite (unsupported) |
 | `COSMIC_CACHE_VERSION` | Plugin version (mirrored in settings panel) |
 
