@@ -88,6 +88,7 @@ final class Preloader {
 				$queue = $this->discover_urls();
 				$queue = apply_filters( 'cosmic_cache_preload_urls', $queue, $this->settings );
 				$queue = array_values( array_unique( array_map( 'strval', $queue ) ) );
+				$queue = array_values( array_filter( $queue, array( $this, 'url_eligible' ) ) );
 				$queue = $this->filter_queued( $queue );
 			}
 
@@ -101,6 +102,7 @@ final class Preloader {
 					break;
 				}
 				if ( ! $this->url_eligible( $url ) ) {
+					$done[] = $url;
 					continue;
 				}
 
@@ -272,6 +274,9 @@ final class Preloader {
 	 * @return bool
 	 */
 	private function url_eligible( string $url ): bool {
+		if ( ! $this->same_host( $url, home_url( '/' ) ) ) {
+			return false;
+		}
 		$env = $this->url_to_env( $url );
 		if ( ! $env ) {
 			return false;
@@ -303,6 +308,9 @@ final class Preloader {
 	 * @return bool
 	 */
 	private function warm( string $url ): bool {
+		if ( ! $this->url_eligible( $url ) ) {
+			return false;
+		}
 		if ( ! $this->robots_allowed( $url ) ) {
 			return false;
 		}
@@ -310,13 +318,10 @@ final class Preloader {
 			return false;
 		}
 
-		$response = wp_remote_get(
+		$response = $this->request(
 			$url,
 			array(
-				'timeout'     => 5,
-				'redirection' => 3,
-				'user-agent'  => self::USER_AGENT,
-				'headers'     => array( 'X-Cosmic-Preload' => '1' ),
+				'headers' => array( 'X-Cosmic-Preload' => '1' ),
 			)
 		);
 
@@ -428,6 +433,9 @@ final class Preloader {
 	 * @return string|false Body.
 	 */
 	private function fetch( string $url ) {
+		if ( ! $this->url_eligible( $url ) ) {
+			return false;
+		}
 		if ( ! $this->robots_allowed( $url ) ) {
 			return false;
 		}
@@ -437,13 +445,10 @@ final class Preloader {
 			return false;
 		}
 
-		$response = wp_remote_get(
+		$response = $this->request(
 			$url,
 			array(
-				'timeout'    => 5,
-				'redirection' => 3,
-				'user-agent' => self::USER_AGENT,
-				'headers'    => array(
+				'headers' => array(
 					'X-Cosmic-Preload' => '1',
 				),
 			)
@@ -466,7 +471,7 @@ final class Preloader {
 		$fresh = array();
 		$todo  = array();
 		foreach ( $urls as $i => $url ) {
-			if ( $this->robots_allowed( $url ) && ! $this->is_fresh( $url ) ) {
+			if ( $this->url_eligible( $url ) && $this->robots_allowed( $url ) && ! $this->is_fresh( $url ) ) {
 				$todo[ $i ]  = $url;
 				$fresh[ $i ] = true;
 			} else {
@@ -476,13 +481,10 @@ final class Preloader {
 
 		if ( $todo ) {
 			foreach ( $todo as $i => $url ) {
-				$response = wp_remote_get(
+				$response = $this->request(
 					$url,
 					array(
-						'timeout'     => 5,
-						'redirection' => 3,
-						'user-agent'  => self::USER_AGENT,
-						'headers'     => array( 'X-Cosmic-Preload' => '1' ),
+						'headers' => array( 'X-Cosmic-Preload' => '1' ),
 					)
 				);
 				$fresh[ $i ] = ! is_wp_error( $response );
@@ -585,7 +587,7 @@ final class Preloader {
 	private function robots_groups(): array {
 		$body = get_transient( self::ROBOTS_KEY );
 		if ( false === $body ) {
-			$response = wp_remote_get( home_url( '/robots.txt' ), array( 'timeout' => 3 ) );
+			$response = $this->request( home_url( '/robots.txt' ), array( 'timeout' => 3 ) );
 			$body     = is_wp_error( $response ) ? '' : (string) wp_remote_retrieve_body( $response );
 			$body     = trim( $body );
 			if ( '' !== $body ) {
@@ -721,33 +723,186 @@ return array(
 		if ( 0 === strpos( $href, '#' ) || 0 === strpos( $href, 'mailto:' ) || 0 === strpos( $href, 'tel:' ) ) {
 			return null;
 		}
-		if ( preg_match( '#^https?://#i', $href ) ) {
-			return $href;
-		}
-		if ( 0 === strpos( $href, '//' ) ) {
-			$scheme = parse_url( $base, PHP_URL_SCHEME );
-			return $scheme . ':' . $href;
-		}
-
-		$path      = (string) parse_url( $base, PHP_URL_PATH );
-		$base_path = dirname( $path );
-		if ( '/' === $base_path ) {
-			$base_path = '';
-		}
-
-		return rtrim( $base, '/' ) . '/' . ltrim( $href, '/' );
+		return $this->resolve_url( $href, $base );
 	}
 
 	/**
-	 * Same-host check (avoid crawling external links).
+	 * Resolve an absolute or relative URL against a base URL.
+	 *
+	 * @param string $location
+	 * @param string $base
+	 * @return string|null
+	 */
+	private function resolve_url( string $location, string $base ): ?string {
+		$location = trim( $location );
+		if ( '' === $location ) {
+			return null;
+		}
+		if ( preg_match( '#^https?://#i', $location ) ) {
+			return $location;
+		}
+
+		$parts = parse_url( $base );
+		if ( ! $parts || empty( $parts['scheme'] ) || empty( $parts['host'] ) ) {
+			return null;
+		}
+		$scheme = strtolower( (string) $parts['scheme'] );
+		$origin = $scheme . '://' . (string) $parts['host'] . ( isset( $parts['port'] ) ? ':' . (int) $parts['port'] : '' );
+
+		if ( 0 === strpos( $location, '//' ) ) {
+			return $scheme . ':' . $location;
+		}
+		if ( 0 === strpos( $location, '/' ) ) {
+			return $origin . $this->normalize_path( $location );
+		}
+		if ( 0 === strpos( $location, '?' ) ) {
+			return $origin . ( $parts['path'] ?? '/' ) . $location;
+		}
+
+		$base_path = (string) ( $parts['path'] ?? '/' );
+		$dir       = substr( $base_path, 0, (int) strrpos( $base_path, '/' ) + 1 );
+		return $origin . $this->normalize_path( $dir . $location );
+	}
+
+	/**
+	 * Normalize dot segments in a URL path.
+	 *
+	 * @param string $path
+	 * @return string
+	 */
+	private function normalize_path( string $path ): string {
+		$query = '';
+		$qpos  = strpos( $path, '?' );
+		if ( false !== $qpos ) {
+			$query = substr( $path, $qpos );
+			$path  = substr( $path, 0, $qpos );
+		}
+		$segments = explode( '/', $path );
+		$out      = array();
+		foreach ( $segments as $segment ) {
+			if ( '' === $segment || '.' === $segment ) {
+				continue;
+			}
+			if ( '..' === $segment ) {
+				array_pop( $out );
+				continue;
+			}
+			$out[] = $segment;
+		}
+		$trailing = '' !== $path && '/' === substr( $path, -1 );
+		return '/' . implode( '/', $out ) . ( $trailing && $out ? '/' : '' ) . $query;
+	}
+
+	/**
+	 * Same-origin check (scheme + host + effective port, no userinfo).
 	 *
 	 * @param string $url
 	 * @param string $base
 	 * @return bool
 	 */
 	private function same_host( string $url, string $base ): bool {
-		$a = (string) parse_url( $url, PHP_URL_HOST );
-		$b = (string) parse_url( $base, PHP_URL_HOST );
-		return '' !== $a && $a === $b;
+		$a = parse_url( $url );
+		$b = parse_url( $base );
+		if ( ! is_array( $a ) || ! is_array( $b ) || empty( $a['host'] ) || empty( $b['host'] ) ) {
+			return false;
+		}
+		if ( isset( $a['user'] ) || isset( $a['pass'] ) ) {
+			return false;
+		}
+		$scheme_a = strtolower( (string) ( $a['scheme'] ?? '' ) );
+		$scheme_b = strtolower( (string) ( $b['scheme'] ?? '' ) );
+		if ( ! in_array( $scheme_a, array( 'http', 'https' ), true ) || $scheme_a !== $scheme_b ) {
+			return false;
+		}
+		if ( strtolower( (string) $a['host'] ) !== strtolower( (string) $b['host'] ) ) {
+			return false;
+		}
+		$port_a = isset( $a['port'] ) ? (int) $a['port'] : ( 'https' === $scheme_a ? 443 : 80 );
+		$port_b = isset( $b['port'] ) ? (int) $b['port'] : ( 'https' === $scheme_b ? 443 : 80 );
+		return $port_a === $port_b;
+	}
+
+	/**
+	 * Perform a same-origin GET, validating every redirect hop and never
+	 * following cross-origin/unsafe redirects.
+	 *
+	 * @param string              $url
+	 * @param array<string,mixed> $args
+	 * @return mixed Response or WP_Error.
+	 */
+	private function request( string $url, array $args = array() ) {
+		$current = $url;
+		$defaults = array(
+			'timeout'     => 5,
+			'redirection' => 0,
+			'user-agent'  => self::USER_AGENT,
+		);
+
+		for ( $hop = 0; $hop <= 3; $hop++ ) {
+			if ( ! $this->same_host( $current, home_url( '/' ) ) ) {
+				return new \WP_Error( 'cosmic_unsafe_url', 'Preloader refused a non-same-origin URL.' );
+			}
+
+			$request_args                = array_merge( $defaults, $args );
+			$request_args['redirection'] = 0;
+			if ( function_exists( 'wp_safe_remote_get' ) ) {
+				$response = wp_safe_remote_get( $current, $request_args );
+			} else {
+				$request_args['reject_unsafe_urls'] = true;
+				$response = wp_remote_get( $current, $request_args );
+			}
+
+			if ( is_wp_error( $response ) ) {
+				return $response;
+			}
+
+			$code = function_exists( 'wp_remote_retrieve_response_code' )
+				? (int) wp_remote_retrieve_response_code( $response )
+				: 0;
+			if ( $code < 300 || $code >= 400 || $hop >= 3 ) {
+				return $response;
+			}
+
+			$location = $this->response_header( $response, 'location' );
+			if ( '' === $location ) {
+				return $response;
+			}
+			$next = $this->resolve_url( $location, $current );
+			if ( null === $next || ! $this->same_host( $next, home_url( '/' ) ) ) {
+				return new \WP_Error( 'cosmic_unsafe_redirect', 'Preloader refused a cross-origin redirect.' );
+			}
+			$current = $next;
+		}
+
+		return new \WP_Error( 'cosmic_too_many_redirects', 'Preloader exceeded the redirect limit.' );
+	}
+
+	/**
+	 * Read a response header across WP_Http array/object shapes.
+	 *
+	 * @param mixed  $response
+	 * @param string $name
+	 * @return string
+	 */
+	private function response_header( $response, string $name ): string {
+		if ( function_exists( 'wp_remote_retrieve_header' ) ) {
+			$value = wp_remote_retrieve_header( $response, $name );
+			if ( is_array( $value ) ) {
+				$value = end( $value );
+			}
+			return is_string( $value ) ? trim( $value ) : '';
+		}
+		$headers = array();
+		if ( is_array( $response ) && isset( $response['headers'] ) ) {
+			$headers = is_array( $response['headers'] ) ? $response['headers'] : array();
+		} elseif ( is_object( $response ) && isset( $response->headers ) && is_object( $response->headers ) ) {
+			$headers = get_object_vars( $response->headers );
+		}
+		$headers = array_change_key_case( (array) $headers, CASE_LOWER );
+		$value   = $headers[ strtolower( $name ) ] ?? '';
+		if ( is_array( $value ) ) {
+			$value = end( $value );
+		}
+		return is_string( $value ) ? trim( $value ) : '';
 	}
 }

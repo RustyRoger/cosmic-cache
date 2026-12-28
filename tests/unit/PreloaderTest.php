@@ -234,6 +234,73 @@ namespace CosmicCache\Tests {
 			$this->assertGreaterThanOrEqual( 1, $method->invoke( new Preloader( $this->settings() ) ) );
 		}
 
+		public function test_url_eligible_rejects_cross_origin_ports_scheme_and_userinfo(): void {
+			$method = new \ReflectionMethod( Preloader::class, 'url_eligible' );
+			$method->setAccessible( true );
+			$pre = new Preloader( $this->settings() );
+
+			$this->assertTrue( $method->invoke( $pre, 'https://example.com/page/' ) );
+			$this->assertTrue( $method->invoke( $pre, 'https://example.com:443/page/' ) );
+			$this->assertFalse( $method->invoke( $pre, 'https://example.com:8081/page/' ) );
+			$this->assertFalse( $method->invoke( $pre, 'http://example.com/page/' ) );
+			$this->assertFalse( $method->invoke( $pre, 'http://127.0.0.1:6379/' ) );
+			$this->assertFalse( $method->invoke( $pre, 'http://169.254.169.254/latest/meta-data/' ) );
+			$this->assertFalse( $method->invoke( $pre, 'https://user@example.com/page/' ) );
+		}
+
+		public function test_absolutize_respects_subdirectory_base(): void {
+			$method = new \ReflectionMethod( Preloader::class, 'absolutize' );
+			$method->setAccessible( true );
+			$pre = new Preloader( $this->settings() );
+
+			$this->assertSame( 'https://example.com/blog/about/', $method->invoke( $pre, 'about/', 'https://example.com/blog/post' ) );
+			$this->assertSame( 'https://example.com/blog/about/', $method->invoke( $pre, '/blog/about/', 'https://example.com/blog/' ) );
+			$this->assertSame( 'https://example.com/blog/other/', $method->invoke( $pre, '../other/', 'https://example.com/blog/post/' ) );
+		}
+
+		public function test_run_skips_filtered_cross_origin_urls(): void {
+			$code = $this->child_helpers() .
+				'$GLOBALS["http"] = array();' .
+				'function wp_remote_get($url, $args = array()) { $GLOBALS["http"][] = (string) $url; return new WP_Error("http"); }' .
+				'function wp_remote_retrieve_response_code($r) { return 0; }' .
+				'function wp_remote_retrieve_header($r, $h) { return ""; }' .
+				'set_transient("cosmic_cache_preload_queue", array("http://127.0.0.1:6379/x", "https://example.com/page/", "http://example.com:8081/y"), 43200);' .
+				'set_transient("cosmic_cache_preload_done", array(), 604800);' .
+				'$p = new ' . Preloader::class . '( ' . var_export( $this->settings(), true ) . ' );' .
+				'$p->run();' .
+				'echo "__HTTP__" . json_encode($GLOBALS["http"], JSON_UNESCAPED_SLASHES);';
+
+			exec( escapeshellarg( PHP_BINARY ) . ' -r ' . escapeshellarg( $code ) . ' 2>&1', $out, $status );
+			$output = implode( "\n", (array) $out );
+			$this->assertSame( 0, (int) $status );
+			$this->assertStringContainsString( 'https://example.com/page/', $output );
+			$this->assertStringNotContainsString( '127.0.0.1', $output );
+			$this->assertStringNotContainsString( ':8081', $output );
+			$this->assertStringNotContainsString( 'http://example.com/', $output );
+		}
+
+		public function test_request_rejects_cross_origin_redirect(): void {
+			$code = $this->child_helpers() .
+				'$GLOBALS["http"] = array();' .
+				'function wp_remote_get($url, $args = array()) {' .
+				'  $GLOBALS["http"][] = (string) $url;' .
+				'  return (object) array("code" => 302, "headers" => array("location" => "http://127.0.0.1/secret"), "body" => "");' .
+				'}' .
+				'function wp_remote_retrieve_response_code($r) { return (int) $r->code; }' .
+				'function wp_remote_retrieve_header($r, $h) { return (string) ($r->headers[$h] ?? ""); }' .
+				'$p = new ' . Preloader::class . '( ' . var_export( $this->settings(), true ) . ' );' .
+				'$m = new ReflectionMethod(' . var_export( Preloader::class, true ) . ', "request");' .
+				'$m->setAccessible(true);' .
+				'$res = $m->invoke($p, "https://example.com/start/");' .
+				'echo "__ERR__" . (is_wp_error($res) ? "yes" : "no") . "__CALLS__" . json_encode($GLOBALS["http"]);';
+
+			exec( escapeshellarg( PHP_BINARY ) . ' -r ' . escapeshellarg( $code ) . ' 2>&1', $out, $status );
+			$output = implode( "\n", (array) $out );
+			$this->assertSame( 0, (int) $status );
+			$this->assertStringContainsString( '__ERR__yes', $output );
+			$this->assertStringNotContainsString( '127.0.0.1', $output );
+		}
+
 		public function test_fetch_many_returns_one_status_per_url(): void {
 			$method = new \ReflectionMethod( Preloader::class, 'fetch_many' );
 			$method->setAccessible( true );
