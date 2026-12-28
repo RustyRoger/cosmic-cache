@@ -194,6 +194,75 @@ class OptimizationTest extends TestCase {
 		$this->assertStringContainsString( 'alert(1);', $out );
 	}
 
+	public function test_defer_wraps_inline_body_with_safe_newline_terminator(): void {
+		$html = '<script>foo(); // trailing comment</script>';
+		$out  = ( new DeferJS() )->process( $html, $this->settings( array( 'defer_js' => true ) ) );
+
+		// The line comment must be terminated before the closing wrapper,
+		// otherwise `/*]]>*/});` is swallowed and the script is invalid (OP-2).
+		$this->assertStringContainsString( "foo(); // trailing comment\n/*]]>*/});", $out );
+	}
+
+	public function test_defer_preserves_order_for_inline_before_external(): void {
+		$html = '<script>window.cfg={x:1};</script>' . "\n"
+			. '<script src="/wp-content/app.js"></script>';
+		$out  = ( new DeferJS() )->process( $html, $this->settings( array( 'defer_js' => true ) ) );
+
+		// Inline stays immediate (never moved after deferred scripts).
+		$this->assertStringContainsString( '<script>window.cfg={x:1};</script>', $out );
+		$this->assertStringNotContainsString( 'DOMContentLoaded', $out );
+		$this->assertStringContainsString( '<script src="/wp-content/app.js" defer></script>', $out );
+	}
+
+	public function test_defer_does_not_defer_external_followed_by_inline_script(): void {
+		$html = '<script src="/wp-content/lib.js"></script>' . "\n"
+			. '<script>lib.init();</script>';
+		$out  = ( new DeferJS() )->process( $html, $this->settings( array( 'defer_js' => true ) ) );
+
+		// Deferring lib.js would make the inline call run first: leave intact.
+		$this->assertSame( $html, $out );
+	}
+
+	public function test_defer_ignores_data_src_and_data_type_attributes(): void {
+		$html = '<script data-src="/x.js">console.log(1)</script>'
+			. '<script type="application/json" data-type="text/javascript">{"a":1}</script>'
+			. '<script data-type="application/json">console.log(2)</script>';
+		$out  = ( new DeferJS() )->process( $html, $this->settings( array( 'defer_js' => true ) ) );
+
+		// data-src is NOT a real external src: no defer is added and the body
+		// is preserved (wrapped only because the page has no external scripts).
+		$this->assertStringNotContainsString( 'data-src="/x.js" defer', $out );
+		$this->assertStringContainsString( 'console.log(1)', $out );
+		$this->assertStringContainsString( 'console.log(2)', $out );
+		// A real non-JS type is never wrapped or touched.
+		$this->assertStringContainsString( '<script type="application/json" data-type="text/javascript">{"a":1}</script>', $out );
+	}
+
+	public function test_defer_preserves_body_on_true_src_tag(): void {
+		$html = '<script src="/app.js"></script><script src="/with-body.js">fallback();</script>';
+		$out  = ( new DeferJS() )->process( $html, $this->settings( array( 'defer_js' => true ) ) );
+
+		// The tag with a non-empty body is left completely untouched.
+		$this->assertStringContainsString( '<script src="/with-body.js">fallback();</script>', $out );
+		// The earlier script stays blocking because a non-deferred script
+		// follows it.
+		$this->assertStringNotContainsString( 'defer', $out );
+	}
+
+	public function test_defer_skips_module_pages(): void {
+		$html = '<script type="module" src="/app.mjs"></script><script src="/b.js"></script>';
+		$out  = ( new DeferJS() )->process( $html, $this->settings( array( 'defer_js' => true ) ) );
+		$this->assertSame( $html, $out );
+	}
+
+	public function test_defer_data_attributes_do_not_count_as_defer_or_async(): void {
+		$html = '<script src="/a.js" data-defer="1"></script><script src="/b.js" data-async="1"></script>';
+		$out  = ( new DeferJS() )->process( $html, $this->settings( array( 'defer_js' => true ) ) );
+
+		$this->assertStringContainsString( '<script src="/a.js" data-defer="1" defer></script>', $out );
+		$this->assertStringContainsString( '<script src="/b.js" data-async="1" defer></script>', $out );
+	}
+
 	public function test_defer_does_not_wrap_inline_jquery_dollar_function(): void {
 		// `$(function` must be recognized as already-deferred; the fixed needle
 		// (previously the literal `\$(function`) is the regression under test.
