@@ -6,9 +6,8 @@
 
 <p align="center">
   High-performance WordPress page cache with object cache (Redis/APCu),
-  full optimization pipeline (combine, defer, critical CSS, delay JS,
-  lazy load, CDN) and server-assisted body delivery (X-Sendfile /
-  X-Accel-Redirect). Fail-open, no SaaS, no third-party requests.
+  full optimization pipeline (combine, defer, critical CSS, lazy load, CDN)
+  and server-assisted body delivery (X-Sendfile / X-Accel-Redirect). Fail-open, no SaaS, no third-party requests.
 </p>
 
 ---
@@ -41,9 +40,9 @@ Performance-focused WordPress caching plugin:
   `.gz` / `.br` precompression) directly from disk, exiting before WP core loads
   (`did_action( 'init' )` is never reached on a cache hit).
 - **Object cache drop-in** with Redis / APCu backends and an array fallback.
-- **Asset optimization** pipeline: cleanup, CSS/JS combine, minify, JS defer,
-  critical CSS, delay JS, lazy-load, emoji removal, DNS prefetch, query-string
-  stripping.
+- **Asset optimization** pipeline: cleanup, CSS/JS combine, conservative HTML
+  minify, JS defer, critical CSS, lazy-load, emoji removal, DNS prefetch,
+  query-string stripping.
 - **CDN rewrite** for asset URLs.
 - **Automatic purge** on post (including scheduled/cron publishing, the static posts page, CPT/taxonomy archives and pretty `/page/N/` pagination), term, comment, reading-settings, customizer, menu and theme changes, plus CLI + admin tools.
 
@@ -135,15 +134,17 @@ Page cache: `enabled`, `ttl`, `cache_mobile`, `cache_logged_in`, `cache_cookies`
 `preload_enabled`, `preload_sitemap`, `preload_interval`, `purge_on_post`,
 `purge_on_comment`, `purge_on_terms`, `show_admin_bar_button`.
 
-Optimization: `minify_html`, `minify_css`, `minify_js`, `combine_css`, `combine_js`,
-`defer_js`, `delay_js`, `delay_js_exclude`, `critical_css_enabled`, `critical_css`,
-`critical_css_exclude`, `exclude_css`, `exclude_js`, `defer_exclude`, `lazyload`,
-`lazyload_iframes`, `remove_emoji`, `dns_prefetch`, `remove_query_strings`.
+Optimization: `minify_html`, `combine_css`, `combine_js`, `defer_js`,
+`critical_css_enabled`, `critical_css`, `critical_css_exclude`, `exclude_css`,
+`exclude_js`, `defer_exclude`, `lazyload`, `lazyload_iframes`, `remove_emoji`,
+`dns_prefetch`, `remove_query_strings`.
 
-> **Experimental.** HTML minification (`minify_html` master switch) is
-> **off by default** — the pipeline never rewrites HTML unless you opt in,
-> and `minify_css`/`minify_js` are ignored without it. `critical_css` and
-> `delay_js` are also experimental; validate output after enabling.
+> **Experimental.** HTML minification (`minify_html`, off by default) only
+> strips plain comments and collapses inter-tag whitespace to a single space;
+> text-node and attribute whitespace are preserved. The regex-based CSS/JS
+> minifiers and Delay JS were removed in 1.2.0 because they corrupted valid
+> assets/order. `critical_css` is also experimental; validate output after
+> enabling.
 > The pasted critical CSS is never auto-regenerated — theme/plugin updates
 > flag it as possibly stale in the admin (with snippet provenance shown in
 > the Optimization tab) until you paste a fresh snippet. The "Generate"
@@ -156,9 +157,10 @@ CDN: `cdn_url`, `cdn_exclude`. Object cache: `object_cache_enabled`,
 `object_cache_backend`, `object_cache_host`, `object_cache_port`,
 `object_cache_prefix`. Debug: `debug`.
 
-> **Experimental.** CDN rewriting targets asset `src`/`href` attributes only
-> (stylesheet, icon, preload, prefetch, and script/img tags). Page-level `<link>`
-> tags (canonical, next/prev, RSS, `wp-json`) and inline scripts are never
+> **Experimental.** CDN rewriting targets exact asset `src`/`href` attribute
+> values only (stylesheet, icon, preload, prefetch, and script/img tags), plus
+> `srcset` candidates. Page-level `<link>` tags (canonical, next/prev, RSS,
+> `wp-json`), inline scripts/templates/comments and JSON-LD blocks are never
 > rewritten. Validate the rewritten page after enabling.
 
 The object-cache drop-in supports group-scoped invalidation via
@@ -205,7 +207,7 @@ wp option update cosmic_cache_settings '{"enabled":true,"ttl":7200}' --format=js
 
 Filters:
 - `cosmic_cache_is_cacheable` — override the hot-path bypass decision.
-- `cosmic_cache_html_stage_{cleanup,combine,criticalcss,minify,defer,delayjs,lazyload,cdn}`
+- `cosmic_cache_html_stage_{cleanup,combine,criticalcss,minify,defer,lazyload,cdn}`
   and `cosmic_cache_html` — HTML pipeline stages (fixed order).
 - `cosmic_cache_purge_urls` — adjust URLs purged for a given event.
 - `cosmic_cache_preload_urls` — adjust the URL list before a preload run.
@@ -278,7 +280,7 @@ and confirms the drop-ins regenerate.
 - `src/Cache/` — `Vary`, `Bypass`, `Serve` (hot path), `PageCache`, `Purger`,
   `Preloader`, `Storage/Disk`
 - `src/Optimization/` — `Cleanup`, `Combine`, `CriticalCSS`, `CriticalGenerator`,
-  `CssParser`, `AssetFetch`, `Minify`, `DeferJS`, `DelayJS`, `LazyLoad`
+  `CssParser`, `AssetFetch`, `HtmlAttributes`, `Minify`, `DeferJS`, `LazyLoad`
 - `src/ObjectCache/`, `src/Cdn/`, `src/Admin/`, `src/Cli/`, `src/Integration/`
 - `dropins/` — drop-in templates; `views/` + `assets/` — admin UI
 - `languages/` — i18n files (`.pot`, `.po`, `.mo`); `bin/` — build scripts

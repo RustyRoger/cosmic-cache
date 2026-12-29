@@ -140,9 +140,7 @@ cosmic-cache/
     'show_admin_bar_button'  => true,    // "Clear cache" in the admin toolbar
 
     // Optimization
-    'minify_html'            => false,   // master gate for the Minify stage
-    'minify_css'             => false,   // requires minify_html
-    'minify_js'              => false,   // requires minify_html
+    'minify_html'            => false,   // conservative HTML cleanup only
     'combine_css'            => false,
     'combine_js'             => false,
     'defer_js'               => false,
@@ -309,22 +307,21 @@ Purges within one request are **deferred to `shutdown`** and de-duplicated to av
 Pipeline runs on captured HTML before storage, in this fixed order:
 
 ```
-Cleanup → Combine → CriticalCSS → Minify → DeferJS → DelayJS → LazyLoad → CDN rewrite
+Cleanup → Combine → CriticalCSS → Minify → DeferJS → LazyLoad → CDN rewrite
 ```
 
-Each stage is an isolated filter (`cosmic_cache_html_stage_*`) and is skipped when disabled or excluded. Patterns in `exclude_css`/`exclude_js` opt files out of **all** CSS/JS stages (minify, combine, defer). All rewriting is content-aware: only `http(s)` local URLs are touched, never data URIs or inline JSON-LD.
+Each stage is an isolated filter (`cosmic_cache_html_stage_*`) and is skipped when disabled or excluded. Patterns in `exclude_css`/`exclude_js` opt files out of **all** CSS/JS stages (combine, defer). All rewriting is content-aware: only `http(s)` local URLs are touched, never data URIs or inline JSON-LD.
 
-> **Experimental stages.** HTML rewriting is opt-in. The `minify_html` master switch (default **off**) gates the Minify stage: without it the pipeline is a byte-identical pass-through. `lazyload`/`lazyload_iframes`, `remove_query_strings`, and the CDN rewrite are also marked experimental and default off. Default output is therefore byte-identical to the uncached HTML.
+> **Experimental stages.** HTML rewriting is opt-in. The `minify_html` master switch (default **off**) gates the Minify stage: without it the pipeline is a byte-identical pass-through. `lazyload`/`lazyload_iframes`, `remove_query_strings`, and the CDN rewrite are also marked experimental and default off. Default output is therefore byte-identical to the uncached HTML. Regex-based CSS/JS minification and Delay JS were removed in 1.2.0 (OP-1/OP-3/OP-6, D-2/D-4/D-9).
 
-- **Cleanup.php**: strip WP emoji script/link tags; inject `<link rel="dns-prefetch"|"preconnect">` for configured hosts; remove version query strings from static asset URLs (when enabled).
-- **Combine.php**: group same-directory local CSS/JS; preserve document order; honor the `media` attribute; drop already-combined files; output a single file named by content hash (cache-busting) referenced with an absolute URL. When combining CSS, rewrite relative `url(...)` references to absolute paths so they keep resolving against the combined file's new location. Eligibility requires a `.css`/`.js` extension and rejects `..` segments; `url_to_path()` realpath-normalizes and verifies containment under `WP_CONTENT_DIR` so crafted URLs can never read arbitrary files. JS groups join with `";\n"` (ASI-safe).
-- **Minify.php**: gated by `minify_html`. Strips plain comments (protecting SSI `#`, Gutenberg `wp:`, `more`/`nextpage`, IE conditionals) and collapses tag-adjacent whitespace. Text-node whitespace is preserved, so visible words are never merged (`Contact <a>us</a>` stays intact). `minify_css()` keeps `calc(100% + 10px)` intact; `minify_js()` is comment-stripping only — operator/whitespace collapsing is removed because it corrupted `a++b`, regex literals, and ASI `return\n{...}`.
-- **DeferJS.php**: add `defer`/`async` to eligible `<script>` tags; move non-essential inline scripts to run on `DOMContentLoaded`; never touch scripts matching `defer_exclude`, or any script whose `type` is present and non-JS (JSON-LD/JSON/template) — those are never wrapped or deferred.
-- **DelayJS.php**: delay non-critical scripts until visitor interaction (scroll/click, 3 s timeout fallback); honors `delay_js_exclude` + `defer_exclude`. **Experimental**.
-- **CriticalCSS.php**: inline the operator-pasted above-the-fold snippet as `<style id="cosmic-critical-css">` and convert the remaining stylesheets to non-render-blocking (`rel="preload"` + `onload` swap + `<noscript>` fallback). The snippet is never auto-generated; staleness is tracked instead (see below). **Experimental**.
-- **CriticalGenerator.php + CssParser.php** (manual-only, admin/CLI — never the hot path): heuristic critical-CSS generator with zero dependencies and no browser. Local stylesheets are read via the shared `AssetFetch` trait (disk-first, same containment rules as Combine); selectors are matched against an above-the-fold DOM index (header/nav subtrees + bounded body prefix, class/id/tag lookup — never naive rule×element). Unjudgeable selectors (pseudos, attributes, complex combinators) and `@supports` innards are kept; print-only rules are dropped; `@font-face`/`@keyframes` survive only when referenced. Budgets abort cleanly (5 URLs, 1 MB CSS, 20 s, 30 KB inline cap). Output is always a draft (`cosmic_cache_critical_draft`) for human review; Apply backs up to `cosmic_cache_critical_prev` (one-click revert) and flows through `Config::save()` + purge + stale/provenance tracking. A `cosmic_cache_critical_provider` filter may replace the heuristic result (e.g. headless Chromium on a VPS). Requires ext-dom, with a graceful message when missing.
-- **LazyLoad.php**: swap `src` → `data-cosmic-src` with a transparent placeholder for images/iframes without `loading="eager"`; inject a tiny inline IntersectionObserver bootstrap; wrap swapped elements in `<noscript>` fallbacks so content stays visible without JS. **Experimental** — may mis-handle edge-case markup (no srcset/CLS handling yet).
-- **CDN rewrite**: when `cdn_url` is set, rewrite only **asset** `<link>`/`script`/`img` `src`/`href` values (stylesheet, icon, preload, prefetch, script/img tags) to the CDN host. Page-level `<link>` tags (canonical, next/prev, RSS, `wp-json`) and inline/JSON-LD blocks are never rewritten (see Section 10). **Experimental**.
+- **Cleanup.php**: strip WP emoji script/link tags; inject `<link rel="dns-prefetch"|"preconnect">` for configured hosts; remove the `ver` query parameter from local asset `<script src>` and asset `<link>` tags when enabled, preserving raw HTML entities (`&amp;`, `&#038;`) and leaving page links/external URLs untouched.
+- **Combine.php**: group same-directory local CSS/JS; preserve document order; group CSS links with homogeneous media (missing media normalizes to `all`); group classic JS only with identical `defer` state; skip `async`/`nomodule`/ES modules and scripts with `integrity`/`crossorigin`; drop already-combined files; output one content-hashed file referenced by absolute URL. CSS rewrites relative `url(...)` and quoted `@import` references to root-absolute paths. Eligibility requires `.css`/`.js` and rejects `..`; `url_to_path()` verifies containment under `WP_CONTENT_DIR`. JS joins use `"\n;\n"` (comment/ASI-safe) and strip UTF-8 BOMs. Bundles are touched on reuse, removed by full purge, and age/cap-evicted by GC.
+- **Minify.php**: gated by `minify_html`. Strips plain comments (protecting SSI `#`, Gutenberg `wp:`, `more`/`nextpage`, IE conditionals) and collapses whitespace-only gaps between tags to a single space so adjacent inline elements stay separated (`</a> <a>` never becomes `</a><a>`). Text-node and attribute whitespace, plus `<pre>/<textarea>/<style>/<script>`, are preserved verbatim.
+- **DeferJS.php**: adds `defer` only to a trailing suffix of eligible classic external scripts that comes after every script executing during parsing, preserving document execution order. Inline scripts are untouched on mixed pages and wrapped in `DOMContentLoaded` (with a safe newline before the closing wrapper) only on inline-only pages. Uses exact attribute names (`data-src`/`data-type` are never matched), preserves the body of a tag with `src`, and never touches `defer_exclude`, non-JS types or ES module pages.
+- **CriticalCSS.php**: inline the operator-pasted snippet as `<style id="cosmic-critical-css">` (with `</style` escaped) and convert remaining non-alternate stylesheets to `rel="preload"` + a single CSP-safe loader script (reusing the page nonce when present) + `<noscript>` fallback. The snippet is never auto-generated; staleness is tracked instead (see below). **Experimental**.
+- **CriticalGenerator.php + CssParser.php** (manual-only, admin/CLI — never the hot path): heuristic critical-CSS generator with zero dependencies and no browser. Fetches only same-origin http(s) URLs over verified TLS with redirect-hop validation, 1 MB page/CSS limits and a 20 s wall-clock budget; local stylesheets are read via the shared `AssetFetch` trait. Preserves original cascade order and wrapper stacks (`@media`, `@supports`, `@layer`, `@container`, `@scope`); matches selectors against an above-the-fold DOM index including `html`/`body` (header/nav/body prefix, class/id/tag lookup). Unjudgeable selectors are kept; print-only rules dropped; `@font-face`/`@keyframes` survive only when referenced; unknown at-rules produce a warning. The variant-free cache fallback is skipped when vary settings are enabled. Budgets abort cleanly (5 URLs, 1 MB CSS, 20 s, 30 KB inline cap). Output is always a draft (`cosmic_cache_critical_draft`) for human review; Apply backs up to `cosmic_cache_critical_prev` (one-click revert) and flows through `Config::save()` + purge + stale/provenance tracking. A `cosmic_cache_critical_provider` filter may replace the heuristic result. Requires ext-dom, with a graceful message when missing.
+- **LazyLoad.php**: preserves raw attribute bytes (including HTML entities) when moving `src`/`srcset` of eligible images to `data-cosmic-src`/`data-cosmic-srcset`, adds the placeholder and a `<noscript>` fallback without duplicating `loading`; skips `<picture>`, raw-text and `<noscript>` blocks. Iframes receive native `loading="lazy"` (no placeholder/duplicate iframe markup). **Experimental** — may mis-handle edge-case markup.
+- **CDN rewrite**: when `cdn_url` is set, rewrite only exact asset `<link>`/`<script>`/`<img>` `src`/`href` attribute values and `srcset` candidates to the CDN host. Page-level `<link>` tags (canonical, next/prev, RSS, `wp-json`), comments, templates, styles and inline/JSON-LD script blocks are never rewritten; data URIs in `srcset` stay intact (see Section 10). **Experimental**.
 
 ---
 
@@ -333,7 +330,8 @@ Each stage is an isolated filter (`cosmic_cache_html_stage_*`) and is skipped wh
 - With `cdn_url` set, rewrite local asset URLs to the CDN host in stored HTML. **Experimental** — validate the rewritten page after enabling.
 - Only **asset** links are rewritten: `<script src>`, `<img src>`, and `<link>` tags whose `rel` is stylesheet/icon/preload/prefetch/dns-prefetch/preconnect. Page-level `<link>` tags (canonical, next/prev, `alternate`/RSS, `wp-json`) and inline/JSON-LD script content are never rewritten.
 - Skip rules: `cdn_exclude` (paths/extensions), data URIs, `application/ld+json` blocks.
-- Supports absolute, scheme-relative, and `//` CDN URLs; when the CDN URL is scheme-relative the host keeps the original scheme.
+- Supports absolute, scheme-relative, and `//` CDN URLs; a scheme-relative CDN URL keeps the local asset/page scheme (never emits a duplicated scheme).
+- Only exact attribute values are replaced (`alt` or other attributes sharing the same URL are untouched), and `srcset` data URIs are preserved.
 - Per-asset opt-out via `cosmic_cache_cdn_rewrite` filter.
 
 ---
@@ -384,7 +382,7 @@ Filters:
 - `cosmic_cache_vary_key` — override the computed vary key.
 - `cosmic_cache_purge_urls` — extend URLs purged on a given event.
 - `cosmic_cache_html` — post-process final HTML before store.
-- `cosmic_cache_html_stage_*` — isolated per-stage hooks in the optimization pipeline (`cleanup`, `combine`, `criticalcss`, `minify`, `defer`, `delayjs`, `lazyload`, `cdn`); receive the current HTML and return it.
+- `cosmic_cache_html_stage_*` — isolated per-stage hooks in the optimization pipeline (`cleanup`, `combine`, `criticalcss`, `minify`, `defer`, `lazyload`, `cdn`); receive the current HTML and return it.
 - `cosmic_cache_critical_provider` — replace the heuristic critical-CSS result with e.g. a headless-Chromium computation (receives null, urls, settings; return an array with a `css` string).
 - `cosmic_cache_cdn_rewrite` — disable CDN rewrite for a given asset.
 - `cosmic_cache_preload_urls` — seed additional preload URLs.

@@ -60,7 +60,7 @@ final class SettingsPage {
 	/**
 	 * Settings keys whose change alters stored HTML and must purge the page
 	 * cache. Besides the page-cache keys this covers the whole optimization
-	 * pipeline (minify/combine/defer/delay/critical/lazyload) and the CDN
+	 * pipeline (minify/combine/defer/critical/lazyload) and the CDN
 	 * rewrite: all of them change the bytes written to disk. Delivery-only
 	 * (`serve_method`), scheduling (`preload_*`), display (`show_admin_bar_button`),
 	 * debug and object-cache keys are intentionally excluded.

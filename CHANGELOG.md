@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **CSS/JS minification and Delay JS removed** from the stable pipeline
+  (`minify_css`, `minify_js`, `delay_js`, `delay_js_exclude` keys and UI):
+  regex minifiers corrupted valid JS/CSS (OP-1/OP-6) and Delay JS executed
+  inline dependencies early / no-op'd when combined with Defer JS
+  (OP-3/OP-4). HTML minification (`minify_html`) now only strips plain
+  comments and collapses inter-tag whitespace to a single space, preserving
+  text/attribute whitespace and inline separation (OP-5).
+
+### Fixed
+
+- **Optimization pipeline hardening**: DeferJS preserves script execution
+  order, exact attribute names and inline bodies/newlines (OP-2); LazyLoad
+  preserves HTML entities, skips `<picture>` and uses native lazy iframes
+  (OP-8); `remove_query_strings` preserves entities and page links (OP-9);
+  CDN rewriting replaces exact attributes, protects raw-text blocks and
+  handles scheme-relative URLs/srcset data URIs (OP-10); Combine preserves
+  defer/execution semantics, CSS media/root url/@import and GC/purge of
+  bundles (OP-7/OP-11/OP-14); Critical CSS escapes the snippet, skips
+  alternate stylesheets and uses a CSP-safe loader (OP-15); the critical CSS
+  generator preserves cascade order and modern at-rules, fixes html/body
+  matching and enforces same-origin TLS fetches/limits (OP-12/OP-13/SEC-6).
+
 ## [1.1.4] — 2026-10-16
 
 ### Fixed
