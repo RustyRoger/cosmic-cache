@@ -133,19 +133,34 @@ class ConfigTest extends TestCase {
 		$this->assertSame( 6379, $clean['object_cache_port'] );
 		$this->assertSame( '127.0.0.1', $clean['object_cache_host'] );
 		$this->assertSame( 'foobarx', $clean['object_cache_prefix'] );
+		$this->assertSame( 0, $clean['object_cache_database'] );
+		$this->assertSame( 0.2, $clean['object_cache_timeout'] );
 
 		$clean = Config::sanitize(
 			array(
-				'object_cache_backend' => 'APCU',
-				'object_cache_port'    => '0',
-				'object_cache_host'    => 'Redis.Example.COM',
-				'object_cache_prefix'  => 'site_1-ok',
+				'object_cache_backend'  => 'APCU',
+				'object_cache_port'     => '0',
+				'object_cache_host'     => 'Redis.Example.COM',
+				'object_cache_prefix'   => 'site_1-ok',
+				'object_cache_database' => '3',
+				'object_cache_timeout'  => '0.5',
 			)
 		);
 		$this->assertSame( 'apcu', $clean['object_cache_backend'] );
 		$this->assertSame( 6379, $clean['object_cache_port'] );
 		$this->assertSame( 'redis.example.com', $clean['object_cache_host'] );
 		$this->assertSame( 'site_1-ok', $clean['object_cache_prefix'] );
+		$this->assertSame( 3, $clean['object_cache_database'] );
+		$this->assertSame( 0.5, $clean['object_cache_timeout'] );
+
+		$clean = Config::sanitize(
+			array(
+				'object_cache_database' => '-2',
+				'object_cache_timeout'  => '99',
+			)
+		);
+		$this->assertSame( 0, $clean['object_cache_database'] );
+		$this->assertSame( 0.2, $clean['object_cache_timeout'] );
 	}
 
 	/**

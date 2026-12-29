@@ -187,7 +187,7 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 		/**
 		 * Constructor.
 		 *
-		 * @param array $config Baked config: backend, host, port, prefix.
+		 * @param array $config Baked config: backend, host, port, database, timeout, prefix.
 		 */
 		public function __construct( array $config ) {
 			$this->prefix = ! empty( $config['prefix'] ) ? $config['prefix'] : $this->default_prefix();
@@ -197,11 +197,56 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 				$this->redis = new Redis();
 				try {
 					$timeout = isset( $config['timeout'] ) ? (float) $config['timeout'] : 0.2;
-					if ( ! $this->redis->connect( $config['host'], (int) $config['port'], $timeout ) ) {
+					if ( $timeout < 0.05 || $timeout > 10 ) {
+						$timeout = 0.2;
+					}
+					$host = isset( $config['host'] ) ? (string) $config['host'] : '127.0.0.1';
+					$port = isset( $config['port'] ) ? (int) $config['port'] : 6379;
+					if ( $port < 1 || $port > 65535 ) {
+						$port = 6379;
+					}
+
+					$database_override = self::env_or_constant( 'DATABASE' );
+					$database          = ( null !== $database_override && '' !== $database_override )
+						? (int) $database_override
+						: ( isset( $config['database'] ) ? (int) $config['database'] : 0 );
+					$database          = max( 0, min( 65535, $database ) );
+
+					$username = self::env_or_constant( 'USERNAME' );
+					$password = self::env_or_constant( 'PASSWORD' );
+					$username = is_scalar( $username ) ? trim( (string) $username ) : '';
+					$password = is_scalar( $password ) ? (string) $password : '';
+
+					$tls_raw = self::env_or_constant( 'TLS' );
+					$tls     = null !== $tls_raw && '' !== $tls_raw && (bool) filter_var( $tls_raw, FILTER_VALIDATE_BOOLEAN );
+					$connect_host = $tls ? 'tls://' . preg_replace( '#^tls://#i', '', $host ) : $host;
+
+					if ( method_exists( $this->redis, 'setOption' ) && defined( 'Redis::OPT_READ_TIMEOUT' ) ) {
+						$this->redis->setOption( constant( 'Redis::OPT_READ_TIMEOUT' ), $timeout );
+					}
+					if ( $tls && method_exists( $this->redis, 'setOption' ) && defined( 'Redis::OPT_SSL_CONTEXT' ) ) {
+						$this->redis->setOption(
+							constant( 'Redis::OPT_SSL_CONTEXT' ),
+							array(
+								'verify_peer'      => true,
+								'verify_peer_name' => true,
+							)
+						);
+					}
+
+					if ( ! $this->redis->connect( $connect_host, $port, $timeout ) ) {
 						throw new Exception( 'Redis connect failed' );
 					}
-					if ( isset( $config['database'] ) && $config['database'] > 0 ) {
-						$this->redis->select( (int) $config['database'] );
+					if ( '' !== $username || '' !== $password ) {
+						$auth = '' !== $username
+							? array( $username, $password )
+							: $password;
+						if ( false === $this->redis->auth( $auth ) ) {
+							throw new Exception( 'Redis authentication failed' );
+						}
+					}
+					if ( $database > 0 && false === $this->redis->select( $database ) ) {
+						throw new Exception( 'Redis database select failed' );
 					}
 				} catch ( \Throwable $e ) {
 					$this->backend = 'array';
@@ -859,6 +904,31 @@ if ( 'apcu' === $this->backend ) {
 
 			$decoded = @unserialize( $value );
 			return false === $decoded && 'b:0;' !== $value ? false : $decoded;
+		}
+
+		/**
+		 * Read a Redis connection option from a wp-config.php constant or
+		 * environment variable (same name, COSMIC_CACHE_REDIS_*).
+		 *
+		 * @param string $name
+		 * @return mixed|null
+		 */
+		private static function env_or_constant( $name ) {
+			$key = 'COSMIC_CACHE_REDIS_' . $name;
+			if ( defined( $key ) ) {
+				return constant( $key );
+			}
+			$value = getenv( $key );
+			if ( false !== $value ) {
+				return $value;
+			}
+			if ( isset( $_ENV[ $key ] ) ) {
+				return $_ENV[ $key ];
+			}
+			if ( isset( $_SERVER[ $key ] ) ) {
+				return $_SERVER[ $key ];
+			}
+			return null;
 		}
 
 		/**

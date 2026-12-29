@@ -32,7 +32,15 @@ $active    = \CosmicCache\ObjectCache\Status::active_backend();
 	);
 	cosmic_field_text( 'object_cache_host', __( 'Redis host', 'cosmic-cache' ), __( 'The Redis server address. Use 127.0.0.1 for a local Redis. Only used when Backend is redis.', 'cosmic-cache' ), $settings );
 	cosmic_field_text( 'object_cache_port', __( 'Redis port', 'cosmic-cache' ), __( 'Default 6379. Only used when Backend is redis.', 'cosmic-cache' ), $settings, 'number', array( 'min' => '1', 'max' => '65535', 'step' => '1' ) );
-	cosmic_field_text( 'object_cache_prefix', __( 'Key prefix override', 'cosmic-cache' ), __( 'Optional. Defaults to a stable prefix derived from the database name to keep keys unique per site.', 'cosmic-cache' ), $settings );
+	cosmic_field_text( 'object_cache_database', __( 'Redis database', 'cosmic-cache' ), __( 'Optional database index (default 0). Can be overridden by COSMIC_CACHE_REDIS_DATABASE in wp-config.php. Only used when Backend is redis.', 'cosmic-cache' ), $settings, 'number', array( 'min' => '0', 'max' => '65535', 'step' => '1' ) );
+	cosmic_field_text( 'object_cache_timeout', __( 'Redis timeout (s)', 'cosmic-cache' ), __( 'Connect and read timeout in seconds (default 0.2, range 0.05–10). Keep it low so a stalled Redis never blocks PHP.', 'cosmic-cache' ), $settings, 'number', array( 'min' => '0.05', 'max' => '10', 'step' => '0.05' ) );
+	cosmic_field_password(
+		'object_cache_password',
+		__( 'Redis password', 'cosmic-cache' ),
+		__( 'Read from the COSMIC_CACHE_REDIS_PASSWORD constant or environment variable in wp-config.php (never stored in plugin settings). Use COSMIC_CACHE_REDIS_USERNAME for ACL users, COSMIC_CACHE_REDIS_TLS for TLS, and COSMIC_CACHE_REDIS_DATABASE to override the database index.', 'cosmic-cache' ),
+		\CosmicCache\ObjectCache\RedisConnection::passwordConfigured()
+	);
+	cosmic_field_text( 'object_cache_prefix', __( 'Key prefix override', 'cosmic-cache' ), __( 'Optional. Defaults to a versioned prefix derived from the database name and table prefix to keep keys unique per site.', 'cosmic-cache' ), $settings );
 	?>
 </table>
 <p>

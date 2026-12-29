@@ -143,7 +143,8 @@ class AdminTest extends TestCase {
 			'preload_enabled', 'preload_sitemap', 'preload_interval',
 			'show_admin_bar_button', 'debug',
 			'object_cache_enabled', 'object_cache_backend', 'object_cache_host',
-			'object_cache_port', 'object_cache_prefix',
+			'object_cache_port', 'object_cache_database', 'object_cache_timeout',
+			'object_cache_prefix',
 		) as $key ) {
 			$this->assertNotContains( $key, $keys );
 		}

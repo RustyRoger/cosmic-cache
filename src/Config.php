@@ -134,6 +134,8 @@ final class Config {
 			'object_cache_backend'  => 'redis',
 			'object_cache_host'     => '127.0.0.1',
 			'object_cache_port'     => 6379,
+			'object_cache_database' => 0,
+			'object_cache_timeout'  => 0.2,
 			'object_cache_prefix'   => '',
 
 			// Debug.
@@ -297,6 +299,8 @@ final class Config {
 				$clean[ $key ] = (bool) $value;
 			} elseif ( is_int( $default ) ) {
 				$clean[ $key ] = (int) $value;
+			} elseif ( is_float( $default ) ) {
+				$clean[ $key ] = is_numeric( $value ) ? (float) $value : $default;
 			} elseif ( is_array( $default ) ) {
 				$items = is_string( $value ) ? preg_split( '/[\n\r,]+/', $value ) ?: array() : (array) $value;
 				$items = array_map(
@@ -324,21 +328,17 @@ final class Config {
 		}
 
 		// Object cache connection fields: whitelist backend, clamp port,
-		// validate host and strip wildcard/control characters from prefix.
+		// validate host, database and timeout, and strip wildcard/control
+		// characters from prefix. Credentials/TLS are read from constants or
+		// env in wp-config.php and are never stored in settings/config.php.
 		$clean['object_cache_backend'] = strtolower( trim( (string) $clean['object_cache_backend'] ) );
 		if ( ! in_array( $clean['object_cache_backend'], array( 'redis', 'apcu' ), true ) ) {
 			$clean['object_cache_backend'] = 'redis';
 		}
-		$port = (int) $clean['object_cache_port'];
-		if ( $port < 1 || $port > 65535 ) {
-			$port = 6379;
-		}
-		$clean['object_cache_port'] = $port;
-		$host = trim( (string) $clean['object_cache_host'] );
-		if ( '' === $host || 1 !== preg_match( '/^[A-Za-z0-9._:\-\[\]]+$/', $host ) ) {
-			$host = '127.0.0.1';
-		}
-		$clean['object_cache_host'] = strtolower( $host );
+		$clean['object_cache_port']     = \CosmicCache\ObjectCache\RedisConnection::sanitizePort( $clean['object_cache_port'] );
+		$clean['object_cache_host']     = \CosmicCache\ObjectCache\RedisConnection::sanitizeHost( $clean['object_cache_host'] );
+		$clean['object_cache_database'] = \CosmicCache\ObjectCache\RedisConnection::sanitizeDatabase( $clean['object_cache_database'] );
+		$clean['object_cache_timeout']  = \CosmicCache\ObjectCache\RedisConnection::sanitizeTimeout( $clean['object_cache_timeout'] );
 		$prefix = preg_replace( '/[^A-Za-z0-9_.\-]/', '', (string) $clean['object_cache_prefix'] ) ?? '';
 		$clean['object_cache_prefix'] = substr( $prefix, 0, 64 );
 

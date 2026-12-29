@@ -81,7 +81,8 @@ final class Status {
 	}
 
 	/**
-	 * Redis server version via phpredis info().
+	 * Redis server version via phpredis info(), using the configured
+	 * connection (host/port/database/timeout + auth/TLS from wp-config).
 	 *
 	 * @return string
 	 */
@@ -89,12 +90,19 @@ final class Status {
 		if ( ! class_exists( 'Redis' ) ) {
 			return '';
 		}
+		$settings = class_exists( '\CosmicCache\Config' ) && function_exists( 'get_option' )
+			? \CosmicCache\Config::load()
+			: array();
+		$error = null;
+		$redis = RedisConnection::connect( $settings, 1.0, $error );
+		if ( null === $redis ) {
+			return '';
+		}
 		try {
-			$redis = new \Redis();
-			$redis->connect( '127.0.0.1', 6379, 1 );
 			$info = $redis->info( 'server' );
+			$redis->close();
 			return isset( $info['redis_version'] ) ? (string) $info['redis_version'] : '';
-		} catch ( \Exception $e ) {
+		} catch ( \Throwable $e ) {
 			return '';
 		}
 	}

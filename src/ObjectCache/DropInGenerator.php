@@ -55,12 +55,14 @@ final class DropInGenerator {
 			return false;
 		}
 
+		$conn   = RedisConnection::connection( $settings );
 		$config = array(
-			'backend' => $backend,
-			'host'    => self::host( $settings ),
-			'port'    => self::port( $settings ),
-			'timeout' => 0.2,
-			'prefix'  => self::prefix( $settings ),
+			'backend'  => $backend,
+			'host'     => $conn['host'],
+			'port'     => $conn['port'],
+			'database' => $conn['database'],
+			'timeout'  => $conn['timeout'],
+			'prefix'   => self::prefix( $settings ),
 		);
 
 		// Suppressed read: a missing template (incomplete upload) fails
@@ -101,31 +103,33 @@ final class DropInGenerator {
 	 * @return void
 	 */
 	private static function flush_prefix( string $prefix, array $settings ): void {
-		if ( ! class_exists( 'Redis' ) ) {
+		$error = null;
+		$conn  = RedisConnection::connection( $settings );
+		$redis = RedisConnection::connect( $settings, max( 0.5, $conn['timeout'] ), $error );
+		if ( null === $redis ) {
+			if ( class_exists( 'Redis' ) ) {
+				\CosmicCache\Config::debug( 'object-cache', 'Could not flush prefix on drop-in regeneration: ' . (string) $error );
+			}
 			return;
 		}
 		try {
-			$redis = new \Redis();
-			if ( ! $redis->connect( self::host( $settings ), self::port( $settings ), 1.0 ) ) {
-				return;
-			}
-$it    = null;
-		$keys  = array();
-		do {
-			$batch = $redis->scan( $it, $prefix . '*', 500 );
-			if ( false === $batch ) {
-				break;
-			}
-			if ( $batch ) {
-				$keys = array_merge( $keys, $batch );
-			}
-		} while ( 0 !== (int) $it );
+			$it   = null;
+			$keys = array();
+			do {
+				$batch = $redis->scan( $it, $prefix . '*', 500 );
+				if ( false === $batch ) {
+					break;
+				}
+				if ( $batch ) {
+					$keys = array_merge( $keys, $batch );
+				}
+			} while ( 0 !== (int) $it );
 
-		if ( $keys ) {
-			$redis->del( $keys );
-		}
-		$redis->close();
-		} catch ( \Exception $e ) {
+			if ( $keys ) {
+				$redis->del( $keys );
+			}
+			$redis->close();
+		} catch ( \Throwable $e ) {
 			\CosmicCache\Config::debug( 'object-cache', 'Could not flush prefix on drop-in regeneration: ' . $e->getMessage() );
 		}
 	}
@@ -144,31 +148,6 @@ $it    = null;
 			return false;
 		}
 		return @unlink( $target );
-	}
-
-	/**
-	 * Validate a configured Redis/APCu host.
-	 *
-	 * @param array<string,mixed> $settings
-	 * @return string
-	 */
-	private static function host( array $settings ): string {
-		$host = trim( (string) ( $settings['object_cache_host'] ?? '127.0.0.1' ) );
-		if ( '' === $host || 1 !== preg_match( '/^[A-Za-z0-9._:\-\[\]]+$/', $host ) ) {
-			return '127.0.0.1';
-		}
-		return strtolower( $host );
-	}
-
-	/**
-	 * Validate a configured Redis port.
-	 *
-	 * @param array<string,mixed> $settings
-	 * @return int
-	 */
-	private static function port( array $settings ): int {
-		$port = (int) ( $settings['object_cache_port'] ?? 6379 );
-		return ( $port >= 1 && $port <= 65535 ) ? $port : 6379;
 	}
 
 	/**

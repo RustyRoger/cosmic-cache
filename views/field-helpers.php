@@ -47,6 +47,26 @@ if ( ! function_exists( 'cosmic_field_checkbox' ) ) :
 	}
 
 	/**
+	 * Masked password field. Secrets are never stored in settings/config.php;
+	 * this displays only whether the wp-config.php constant/env is configured.
+	 *
+	 * @param string $key
+	 * @param string $label
+	 * @param string $description
+	 * @param bool   $configured
+	 * @return void
+	 */
+	function cosmic_field_password( string $key, string $label, string $description, bool $configured ): void {
+		$placeholder = $configured ? str_repeat( '•', 8 ) : __( 'Not configured', 'cosmic-cache' );
+		echo '<tr><th scope="row">' . esc_html__( $label, 'cosmic-cache' ) . '</th><td>';
+		echo '<input type="password" id="' . esc_attr( $key ) . '" value="" placeholder="' . esc_attr( $placeholder ) . '" class="regular-text" autocomplete="new-password" readonly="readonly" disabled="disabled" />';
+		if ( $description ) {
+			echo '<p class="description">' . esc_html__( $description, 'cosmic-cache' ) . '</p>';
+		}
+		echo '</td></tr>';
+	}
+
+	/**
 	 * List field stored as an array (comma-separated input).
 	 *
 	 * @param string $key
