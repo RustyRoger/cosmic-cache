@@ -291,7 +291,7 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 			$id = $this->build_key( $key, $group );
 
 			if ( $this->in_non_persistent( $group ) ) {
-				if ( isset( $this->cache[ $id ] ) ) {
+				if ( $this->local_exists( $id ) ) {
 					return false;
 				}
 				$this->cache[ $id ] = array(
@@ -304,11 +304,18 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 			if ( 'redis' === $this->backend ) {
 				$ttl = max( 0, (int) $expire );
 				try {
+					$encoded = $this->encode( $data );
+				} catch ( \Throwable $e ) {
+					// A non-serializable value must not fail over the whole
+					// Redis backend for the rest of the request (OC-6).
+					return false;
+				}
+				try {
 					if ( $ttl > 0 ) {
 						// Only set when absent (atomic).
-						$ok = $this->redis->set( $id, $this->encode( $data ), array( 'nx', 'ex' => $ttl ) );
+						$ok = $this->redis->set( $id, $encoded, array( 'nx', 'ex' => $ttl ) );
 					} else {
-						$ok = $this->redis->setnx( $id, $this->encode( $data ) );
+						$ok = $this->redis->setnx( $id, $encoded );
 					}
 					return (bool) $ok;
 				} catch ( \Throwable $e ) {
@@ -320,7 +327,7 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 				return (bool) apcu_add( $id, $data, max( 0, (int) $expire ) );
 			}
 
-			if ( isset( $this->cache[ $id ] ) ) {
+			if ( $this->local_exists( $id ) ) {
 				return false;
 			}
 			$this->cache[ $id ] = array(
@@ -353,10 +360,15 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 			if ( 'redis' === $this->backend ) {
 				$ttl = max( 0, (int) $expire );
 				try {
+					$encoded = $this->encode( $data );
+				} catch ( \Throwable $e ) {
+					return false;
+				}
+				try {
 					if ( $ttl > 0 ) {
-						return $this->redis->setex( $id, $ttl, $this->encode( $data ) );
+						return $this->redis->setex( $id, $ttl, $encoded );
 					}
-					return $this->redis->set( $id, $this->encode( $data ) );
+					return $this->redis->set( $id, $encoded );
 				} catch ( \Throwable $e ) {
 					$this->failover_redis( $e );
 				}
@@ -532,10 +544,71 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 		 * @return bool
 		 */
 		public function replace( $key, $data, $group = '', $expire = 0 ) {
-			if ( ! $this->exists( $key, $group ) ) {
+			$id = $this->build_key( $key, $group );
+
+			if ( $this->in_non_persistent( $group ) ) {
+				if ( ! $this->local_exists( $id ) ) {
+					return false;
+				}
+				$this->cache[ $id ] = array(
+					'data'   => $data,
+					'expire' => $expire > 0 ? time() + $expire : 0,
+				);
+				return true;
+			}
+
+			if ( 'redis' === $this->backend ) {
+				$ttl = max( 0, (int) $expire );
+				try {
+					$encoded = $this->encode( $data );
+				} catch ( \Throwable $e ) {
+					return false;
+				}
+				try {
+					// SET XX is atomic: the key is only replaced if it still
+					// exists (OC-5). A positive TTL replaces any old expiry.
+					if ( $ttl > 0 ) {
+						return (bool) $this->redis->set( $id, $encoded, array( 'xx', 'ex' => $ttl ) );
+					}
+					return (bool) $this->redis->set( $id, $encoded, array( 'xx' ) );
+				} catch ( \Throwable $e ) {
+					$this->failover_redis( $e );
+				}
+			}
+
+			if ( 'apcu' === $this->backend ) {
+				if ( ! apcu_exists( $id ) ) {
+					return false;
+				}
+				return (bool) apcu_store( $id, $data, max( 0, (int) $expire ) );
+			}
+
+			if ( ! $this->local_exists( $id ) ) {
 				return false;
 			}
-			return $this->set( $key, $data, $group, $expire );
+			$this->cache[ $id ] = array(
+				'data'   => $data,
+				'expire' => $expire > 0 ? time() + $expire : 0,
+			);
+			return true;
+		}
+
+		/**
+		 * Whether an in-process entry exists and has not expired.
+		 *
+		 * @param string $id
+		 * @return bool
+		 */
+		private function local_exists( $id ) {
+			if ( ! array_key_exists( $id, $this->cache ) ) {
+				return false;
+			}
+			$entry = $this->cache[ $id ];
+			if ( $entry['expire'] > 0 && time() > $entry['expire'] ) {
+				unset( $this->cache[ $id ] );
+				return false;
+			}
+			return true;
 		}
 
 		/**
@@ -550,7 +623,7 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 			$id = $this->build_key( $key, $group );
 
 			if ( $this->in_non_persistent( $group ) ) {
-				return isset( $this->cache[ $id ] );
+				return $this->local_exists( $id );
 			}
 
 			if ( 'redis' === $this->backend ) {
@@ -565,7 +638,7 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 				return (bool) apcu_exists( $id );
 			}
 
-			return isset( $this->cache[ $id ] );
+			return $this->local_exists( $id );
 		}
 
 		/**
@@ -579,7 +652,7 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 			$id = $this->build_key( $key, $group );
 
 			if ( $this->in_non_persistent( $group ) ) {
-				$existed = isset( $this->cache[ $id ] );
+				$existed = $this->local_exists( $id );
 				unset( $this->cache[ $id ] );
 				return $existed;
 			}
@@ -596,7 +669,7 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 				return (bool) apcu_delete( $id );
 			}
 
-			$existed = isset( $this->cache[ $id ] );
+			$existed = $this->local_exists( $id );
 			unset( $this->cache[ $id ] );
 			return $existed;
 		}
@@ -607,14 +680,20 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 		 * @return bool
 		 */
 		public function flush() {
+			$success = true;
 			if ( 'redis' === $this->backend ) {
 				try {
 					// Only flush keys under our prefix, iterating the SCAN
 					// cursor until exhausted (>500 keys are returned in batches).
-					$it = null;
+					// The colon boundary keeps adjacent prefixes (cosmic_wp and
+					// cosmic_wp2) from being deleted, and glob characters in a
+					// custom prefix are escaped (OC-3, SEC-4).
+					$pattern = $this->escape_glob( $this->prefix ) . ':*';
+					$it      = null;
 					do {
-						$batch = $this->redis->scan( $it, $this->prefix . '*', 500 );
+						$batch = $this->redis->scan( $it, $pattern, 500 );
 						if ( false === $batch ) {
+							$success = false;
 							break;
 						}
 						if ( is_array( $batch ) && $batch ) {
@@ -622,15 +701,16 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 						}
 					} while ( 0 !== (int) $it );
 				} catch ( \Throwable $e ) {
+					$success = false;
 					$this->failover_redis( $e );
 				}
 			}
 
-if ( 'apcu' === $this->backend ) {
+			if ( 'apcu' === $this->backend ) {
 			// Scoped flush: only keys under our prefix. A raw global APCu
 			// purge would nuke every key on the host (shared object cache for
 			// other apps) and was removed for that reason (audit D7).
-			$regex = '/^' . preg_quote( $this->prefix, '/' ) . '/';
+			$regex = '/^' . preg_quote( $this->prefix . ':', '/' ) . '/';
 			if ( class_exists( 'APCUIterator' ) ) {
 				foreach ( new APCUIterator( $regex, APC_ITER_KEY ) as $entry ) {
 					apcu_delete( $entry['key'] );
@@ -649,7 +729,7 @@ if ( 'apcu' === $this->backend ) {
 
 			// A full flush invalidates the request-scoped cache too.
 			$this->cache = array();
-			return true;
+			return $success;
 		}
 
 		/**
@@ -666,11 +746,13 @@ if ( 'apcu' === $this->backend ) {
 		/**
 		 * Flush one cache group (SPEC: group-scoped invalidation).
 		 *
-		 * Redis keys are `prefix:<blog_id>:<group>:<key>` (per-site) or
-		 * `prefix:<group>:<key>` (global), so two unambiguous scan patterns
-		 * cover both layouts without over-matching other groups. The SCAN
-		 * cursor is iterated until exhausted. In-process (non-persistent)
-		 * copies of the group are cleared too.
+		 * Redis keys are `prefix:<blog_id>:<encoded_group>:<encoded_key>`
+		 * (per-site) or `prefix:g:<encoded_group>:<encoded_key>` (global),
+		 * so two unambiguous scan patterns cover both layouts without
+		 * over-matching other groups. Group names are URL-encoded to keep
+		 * ':' and Redis glob characters out of the key layout (OC-11,
+		 * SEC-4). The SCAN cursor is iterated until exhausted. In-process
+		 * (non-persistent) copies of the group are cleared too.
 		 *
 		 * @param string $group
 		 * @return bool
@@ -681,17 +763,22 @@ if ( 'apcu' === $this->backend ) {
 				return false;
 			}
 
+			$encoded_group = rawurlencode( $group );
+			$success       = true;
+
 			if ( 'redis' === $this->backend ) {
 				try {
 					$keys = array();
+					$base = $this->escape_glob( $this->prefix );
 					foreach ( array(
-						$this->prefix . ':' . $group . ':*',
-						$this->prefix . ':*:' . $group . ':*',
+						$base . ':g:' . $encoded_group . ':*',
+						$base . ':*:' . $encoded_group . ':*',
 					) as $pattern ) {
 						$it = null;
 						do {
 							$batch = $this->redis->scan( $it, $pattern, 500 );
 							if ( false === $batch ) {
+								$success = false;
 								break;
 							}
 							$keys = array_merge( $keys, (array) $batch );
@@ -702,12 +789,13 @@ if ( 'apcu' === $this->backend ) {
 						$this->redis->del( $keys );
 					}
 				} catch ( \Throwable $e ) {
+					$success = false;
 					$this->failover_redis( $e );
 				}
 			}
 
-if ( 'apcu' === $this->backend ) {
-			$regex = '/^' . preg_quote( $this->prefix, '/' ) . ':(?:\d+:)?' . preg_quote( $group, '/' ) . ':/';
+			if ( 'apcu' === $this->backend ) {
+			$regex = '/^' . preg_quote( $this->prefix . ':', '/' ) . '(?:g|\d+):' . preg_quote( $encoded_group, '/' ) . ':/';
 			if ( class_exists( 'APCUIterator' ) ) {
 				foreach ( new APCUIterator( $regex, APC_ITER_KEY ) as $entry ) {
 					apcu_delete( $entry['key'] );
@@ -727,7 +815,7 @@ if ( 'apcu' === $this->backend ) {
 			// Never leave a group's in-process copies behind.
 			$this->purge_local_group( $group );
 
-			return true;
+			return $success;
 		}
 
 		/**
@@ -737,7 +825,8 @@ if ( 'apcu' === $this->backend ) {
 		 * @return void
 		 */
 		private function purge_local_group( $group ) {
-			$match = '/^' . preg_quote( $this->prefix, '#' ) . ':(?:\d+:)?' . preg_quote( $group, '#' ) . ':/';
+			$encoded_group = rawurlencode( (string) $group );
+			$match         = '/^' . preg_quote( $this->prefix . ':', '#' ) . '(?:g|\d+):' . preg_quote( $encoded_group, '#' ) . ':/';
 			foreach ( array_keys( $this->cache ) as $id ) {
 				if ( preg_match( $match, $id ) ) {
 					unset( $this->cache[ $id ] );
@@ -747,11 +836,7 @@ if ( 'apcu' === $this->backend ) {
 
 		/**
 		 * Increment a counter. Returns false when the key does not exist (WP
-		 * semantics — a counter is never auto-created). Uses read-modify-write
-		 * through get()/set() rather than a raw INCRBY: stored values are
-		 * serialized like every other entry, and calling INCRBY on a serialized
-		 * string would WRONGTYPE-fatal and force the drop-in into permanent
-		 * array failover.
+		 * semantics — a counter is never auto-created) and clamps at zero.
 		 *
 		 * @param string $key
 		 * @param int    $offset
@@ -759,13 +844,7 @@ if ( 'apcu' === $this->backend ) {
 		 * @return int|false
 		 */
 		public function incr( $key, $offset = 1, $group = '' ) {
-			$current = $this->get( $key, $group );
-			if ( false === $current ) {
-				return false;
-			}
-			$value = (int) $current + (int) $offset;
-			$this->set( $key, $value, $group );
-			return $value;
+			return $this->adjust_counter( $key, $offset, $group, false );
 		}
 
 		/**
@@ -777,13 +856,150 @@ if ( 'apcu' === $this->backend ) {
 		 * @return int|false
 		 */
 		public function decr( $key, $offset = 1, $group = '' ) {
-			$current = $this->get( $key, $group );
-			if ( false === $current ) {
+			return $this->adjust_counter( $key, $offset, $group, true );
+		}
+
+		/**
+		 * Atomic counter update with TTL preservation (OC-5).
+		 *
+		 * Redis uses a Lua script so the read-modify-write, zero clamp and
+		 * TTL copy happen atomically and the serialized storage format
+		 * (`i:5;`) is kept intact (raw INCRBY would hit WRONGTYPE and fail
+		 * the backend over). Local entries keep their absolute expiry; APCu
+		 * reads the remaining TTL with apcu_key_info() when available.
+		 *
+		 * @param string $key
+		 * @param int    $offset
+		 * @param string $group
+		 * @param bool   $decrement
+		 * @return int|float|false
+		 */
+		private function adjust_counter( $key, $offset, $group, $decrement ) {
+			$id = $this->build_key( $key, $group );
+
+			if ( $this->in_non_persistent( $group ) ) {
+				return $this->adjust_local_counter( $id, $offset, $decrement );
+			}
+
+			if ( 'redis' === $this->backend ) {
+				try {
+					$result = $this->redis->eval(
+						$this->counter_script(),
+						array( $id, (string) $offset, $decrement ? 'decr' : 'incr' ),
+						1
+					);
+					if ( false === $result || null === $result ) {
+						return false;
+					}
+					return $result + 0;
+				} catch ( \Throwable $e ) {
+					$this->failover_redis( $e );
+				}
+			}
+
+			if ( 'apcu' === $this->backend ) {
+				$hit     = false;
+				$current = apcu_fetch( $id, $hit );
+				if ( ! $hit ) {
+					return false;
+				}
+				$value = $this->counter_value( $current, $offset, $decrement );
+				$ttl   = 0;
+				if ( function_exists( 'apcu_key_info' ) ) {
+					$info = apcu_key_info( $id );
+					if ( is_array( $info ) && isset( $info['ttl'] ) ) {
+						$ttl = max( 0, (int) $info['ttl'] );
+					}
+				}
+				apcu_store( $id, $value, $ttl );
+				return $value;
+			}
+
+			return $this->adjust_local_counter( $id, $offset, $decrement );
+		}
+
+		/**
+		 * Counter update in the request-scoped/array cache.
+		 *
+		 * @param string $id
+		 * @param int    $offset
+		 * @param bool   $decrement
+		 * @return int|float|false
+		 */
+		private function adjust_local_counter( $id, $offset, $decrement ) {
+			if ( ! $this->local_exists( $id ) ) {
 				return false;
 			}
-			$value = max( 0, (int) $current - (int) $offset );
-			$this->set( $key, $value, $group );
-			return $value;
+			// Preserve the original absolute expiry timestamp.
+			$this->cache[ $id ]['data'] = $this->counter_value( $this->cache[ $id ]['data'], $offset, $decrement );
+			return $this->cache[ $id ]['data'];
+		}
+
+		/**
+		 * Apply WP's counter semantics to a decoded value.
+		 *
+		 * @param mixed $current
+		 * @param int   $offset
+		 * @param bool  $decrement
+		 * @return int|float
+		 */
+		private function counter_value( $current, $offset, $decrement ) {
+			$base  = is_numeric( $current ) ? $current : 0;
+			$value = $decrement ? $base - (int) $offset : $base + (int) $offset;
+			return $value < 0 ? 0 : $value;
+		}
+
+		/**
+		 * Lua script for atomic, TTL-preserving counter updates over the
+		 * serialized values stored in Redis (OC-5).
+		 *
+		 * @return string
+		 */
+		private function counter_script() {
+			return <<<'LUA'
+local raw = redis.call('GET', KEYS[1])
+if not raw then
+	return false
+end
+local base = 0
+local i = string.match(raw, '^i:(%-?%d+);$')
+if i then
+	base = tonumber(i) or 0
+else
+	local d = string.match(raw, '^d:([^;]+);$')
+	if d then
+		base = tonumber(d) or 0
+	else
+		local s = string.match(raw, '^s:%d+:"(.*)";$')
+		if s and tonumber(s) then
+			base = tonumber(s)
+		end
+	end
+end
+local offset = tonumber(ARGV[1]) or 0
+local value
+if ARGV[2] == 'decr' then
+	value = base - offset
+else
+	value = base + offset
+end
+if value < 0 then
+	value = 0
+end
+local newraw
+if value == math.floor(value) and math.abs(value) < 9007199254740991 then
+	newraw = string.format('i:%d;', value)
+else
+	newraw = string.format('d:%.17g;', value)
+end
+local ttl = redis.call('PTTL', KEYS[1])
+if ttl and ttl > 0 then
+	redis.call('SET', KEYS[1], newraw, 'PX', ttl)
+else
+	redis.call('SET', KEYS[1], newraw)
+end
+return value
+LUA;
 		}
 
 		/**
@@ -857,18 +1073,34 @@ if ( 'apcu' === $this->backend ) {
 		}
 
 		/**
-		 * Build the namespaced cache key.
+		 * Build the namespaced cache key (format v2).
+		 *
+		 * Components are URL-encoded so a ':' or a Redis glob character
+		 * inside a group/key can never collide with another key or widen a
+		 * flush_group SCAN pattern (OC-3, OC-11, SEC-4). Layout:
+		 * `prefix:<blog_id>:<encoded_group>:<encoded_key>` for per-site
+		 * entries and `prefix:g:<encoded_group>:<encoded_key>` for globals.
 		 *
 		 * @param string $key
 		 * @param string $group
 		 * @return string
 		 */
 		private function build_key( $key, $group ) {
-			$group = '' === $group ? 'default' : $group;
+			$group     = '' === $group || null === $group ? 'default' : (string) $group;
 			$is_global = in_array( $group, $this->global_groups, true );
+			$scope     = $is_global ? 'g' : (string) $this->blog_id;
 
-			$salt = $is_global ? '' : $this->blog_id . ':';
-			return $this->prefix . ':' . $salt . $group . ':' . $key;
+			return $this->prefix . ':' . $scope . ':' . rawurlencode( $group ) . ':' . rawurlencode( (string) $key );
+		}
+
+		/**
+		 * Escape Redis glob metacharacters for literal SCAN matching.
+		 *
+		 * @param string $value
+		 * @return string
+		 */
+		private function escape_glob( $value ) {
+			return addcslashes( (string) $value, '\\*?[]' );
 		}
 
 		/**
@@ -936,12 +1168,15 @@ if ( 'apcu' === $this->backend ) {
 		}
 
 		/**
-		 * Stable default prefix from DB_NAME.
+		 * Stable default prefix from DB_NAME and table prefix, versioned so a
+		 * key-format upgrade gets a clean namespace (D-8, OC-3).
 		 *
 		 * @return string
 		 */
 		private function default_prefix() {
-			return defined( 'DB_NAME' ) ? 'cosmic_' . DB_NAME : 'cosmic';
+			$db           = defined( 'DB_NAME' ) ? (string) DB_NAME : 'wp';
+			$table_prefix = isset( $GLOBALS['table_prefix'] ) ? (string) $GLOBALS['table_prefix'] : 'wp_';
+			return 'cosmic_v2_' . substr( md5( $db . '|' . $table_prefix ), 0, 16 );
 		}
 
 		/**
@@ -987,9 +1222,11 @@ endif;
 function cosmic_cache_object_cache() {
 	global $cosmic_object_cache;
 	if ( ! $cosmic_object_cache instanceof CosmicCache_ObjectCache ) {
+		$db           = defined( 'DB_NAME' ) ? (string) DB_NAME : 'wp';
+		$table_prefix = isset( $GLOBALS['table_prefix'] ) ? (string) $GLOBALS['table_prefix'] : 'wp_';
 		$cosmic_object_cache = new CosmicCache_ObjectCache( array(
 			'backend' => 'array',
-			'prefix'  => defined( 'DB_NAME' ) ? 'cosmic_' . DB_NAME : 'cosmic',
+			'prefix'  => 'cosmic_v2_' . substr( md5( $db . '|' . $table_prefix ), 0, 16 ),
 		) );
 	}
 	return $cosmic_object_cache;

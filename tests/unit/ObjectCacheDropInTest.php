@@ -40,6 +40,8 @@ namespace CosmicCache\Tests {
 		public $del_calls = array();
 		/** @var array<int,string> */
 		public $scan_patterns = array();
+		/** @var bool */
+		public $fail_scan = false;
 
 		public function __construct( array $store ) {
 			$this->store = $store;
@@ -47,6 +49,9 @@ namespace CosmicCache\Tests {
 
 		public function scan( &$it, $pattern, $count ) {
 			$this->scan_patterns[] = $pattern;
+			if ( $this->fail_scan ) {
+				return false;
+			}
 			$it = null;
 			$regex = '#' . str_replace( array( '\*', '\?' ), array( '.*', '.' ), preg_quote( $pattern, '#' ) ) . '#';
 			$found = array();
@@ -122,6 +127,8 @@ namespace CosmicCache\Tests {
 	class RedisStoreSpy {
 		/** @var array<string,string> id => serialized value */
 		public $store = array();
+		/** @var array<string,int> id => ttl seconds (0 = no expiry) */
+		public $ttls = array();
 		/** @var array<int,string> */
 		public $calls = array();
 
@@ -130,15 +137,25 @@ namespace CosmicCache\Tests {
 			return array_key_exists( $id, $this->store ) ? $this->store[ $id ] : false;
 		}
 
-		public function set( $id, $value ) {
+		public function set( $id, $value, $options = null ) {
 			$this->calls[] = 'set';
+			if ( is_array( $options ) ) {
+				if ( in_array( 'nx', $options, true ) && array_key_exists( $id, $this->store ) ) {
+					return false;
+				}
+				if ( in_array( 'xx', $options, true ) && ! array_key_exists( $id, $this->store ) ) {
+					return false;
+				}
+			}
 			$this->store[ $id ] = $value;
+			$this->ttls[ $id ]  = is_array( $options ) && isset( $options['ex'] ) ? (int) $options['ex'] : 0;
 			return true;
 		}
 
 		public function setex( $id, $ttl, $value ) {
-			$this->calls[] = 'setex';
+			$this->calls[]     = 'setex';
 			$this->store[ $id ] = $value;
+			$this->ttls[ $id ]  = (int) $ttl;
 			return true;
 		}
 
@@ -148,6 +165,7 @@ namespace CosmicCache\Tests {
 				return false;
 			}
 			$this->store[ $id ] = $value;
+			$this->ttls[ $id ]  = 0;
 			return true;
 		}
 
@@ -155,7 +173,7 @@ namespace CosmicCache\Tests {
 			$this->calls[] = 'mget';
 			$out = array();
 			foreach ( (array) $ids as $id ) {
-				$out[] = isset( $this->store[ $id ] ) ? $this->store[ $id ] : false;
+				$out[] = array_key_exists( $id, $this->store ) ? $this->store[ $id ] : false;
 			}
 			return $out;
 		}
@@ -164,17 +182,33 @@ namespace CosmicCache\Tests {
 			$this->calls[] = 'del';
 			$n = 0;
 			foreach ( (array) $ids as $id ) {
-				if ( isset( $this->store[ $id ] ) ) {
-					unset( $this->store[ $id ] );
+				if ( array_key_exists( $id, $this->store ) ) {
+					unset( $this->store[ $id ], $this->ttls[ $id ] );
 					++$n;
 				}
 			}
 			return $n;
 		}
 
+		public function eval( $script, $args, $numkeys = 0 ) {
+			$this->calls[] = 'eval';
+			$id            = (string) $args[0];
+			$offset        = (int) $args[1];
+			$op            = isset( $args[2] ) ? (string) $args[2] : 'incr';
+			if ( ! array_key_exists( $id, $this->store ) ) {
+				return false;
+			}
+			$current           = unserialize( $this->store[ $id ] );
+			$base              = is_numeric( $current ) ? $current : 0;
+			$value             = 'decr' === $op ? $base - $offset : $base + $offset;
+			$value             = $value < 0 ? 0 : $value;
+			$this->store[ $id ] = serialize( $value );
+			return $value;
+		}
+
 		public function incrBy( $id, $offset ) {
 			$this->calls[] = 'incrBy';
-			if ( ! isset( $this->store[ $id ] ) ) {
+			if ( ! array_key_exists( $id, $this->store ) ) {
 				$this->store[ $id ] = (string) $offset;
 				return $offset;
 			}
@@ -197,6 +231,25 @@ namespace CosmicCache\Tests {
 		 *
 		 * @return \CosmicCache_ObjectCache
 		 */
+		/**
+		 * Attach a Redis spy to an existing array-backed cache.
+		 *
+		 * @param \CosmicCache_ObjectCache $cache
+		 * @param object                   $redis
+		 * @return \CosmicCache_ObjectCache
+		 */
+		private function attach_redis( \CosmicCache_ObjectCache $cache, $redis ): \CosmicCache_ObjectCache {
+			$backend = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'backend' );
+			$backend->setAccessible( true );
+			$backend->setValue( $cache, 'redis' );
+
+			$prop = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'redis' );
+			$prop->setAccessible( true );
+			$prop->setValue( $cache, $redis );
+
+			return $cache;
+		}
+
 		private function redis_cache(): \CosmicCache_ObjectCache {
 			$cache = new \CosmicCache_ObjectCache( array( 'backend' => 'array', 'prefix' => 't' ) );
 
@@ -295,9 +348,9 @@ namespace CosmicCache\Tests {
 
 		public function test_flush_group_scans_both_key_layouts_and_dels(): void {
 			$redis = new RedisGroupSpy( array(
-				't:foo:k1',   // global group layout
-				't:1:foo:k2', // per-site layout
-				't:bar:k3',   // other group (must survive)
+				't:g:foo:k1',   // global group layout
+				't:1:foo:k2',   // per-site layout
+				't:g:bar:k3',   // other group (must survive)
 			) );
 			$cache = $this->redis_cache();
 			$set   = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'redis' );
@@ -306,9 +359,9 @@ namespace CosmicCache\Tests {
 
 			$this->assertTrue( $cache->flush_group( 'foo' ) );
 
-			$this->assertSame( array( 't:foo:*', 't:*:foo:*' ), $redis->scan_patterns );
-			$this->assertSame( array( array( 't:foo:k1', 't:1:foo:k2' ) ), $redis->del_calls );
-			$this->assertSame( array( 't:bar:k3' ), $redis->store );
+			$this->assertSame( array( 't:g:foo:*', 't:*:foo:*' ), $redis->scan_patterns );
+			$this->assertSame( array( array( 't:g:foo:k1', 't:1:foo:k2' ) ), $redis->del_calls );
+			$this->assertSame( array( 't:g:bar:k3' ), $redis->store );
 		}
 
 		public function test_wp_cache_flush_group_api_delegates(): void {
@@ -404,6 +457,9 @@ namespace CosmicCache\Tests {
 
 		public function test_flush_clears_in_memory_entries_too(): void {
 			$cache = $this->redis_cache();
+			$redis = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'redis' );
+			$redis->setAccessible( true );
+			$redis->setValue( $cache, new RedisGroupSpy( array() ) );
 			$cache->add_non_persistent_groups( array( 'np' ) );
 			$cache->set( 'a', '1', 'np' );
 
@@ -427,9 +483,9 @@ namespace CosmicCache\Tests {
 
 		public function test_flush_group_iterates_both_patterns_until_cursor_exhausted(): void {
 			$redis = new RedisScanSpy( array(
-				't:foo:k1', 't:foo:k2', 't:foo:k3', 't:foo:k4',
+				't:g:foo:k1', 't:g:foo:k2', 't:g:foo:k3', 't:g:foo:k4',
 				't:1:foo:k5', 't:1:foo:k6', 't:1:foo:k7',
-				't:bar:x',
+				't:g:bar:x',
 			), 2 );
 			$cache = $this->redis_cache();
 			$set   = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'redis' );
@@ -438,13 +494,13 @@ namespace CosmicCache\Tests {
 
 			$this->assertTrue( $cache->flush_group( 'foo' ) );
 
-			$this->assertSame( array( 't:foo:*', 't:*:foo:*' ), array_values( array_unique( $redis->scan_patterns ) ) );
+			$this->assertSame( array( 't:g:foo:*', 't:*:foo:*' ), array_values( array_unique( $redis->scan_patterns ) ) );
 			$this->assertCount( 1, $redis->del_calls );
 			$this->assertSame(
-				array( 't:foo:k1', 't:foo:k2', 't:foo:k3', 't:foo:k4', 't:1:foo:k5', 't:1:foo:k6', 't:1:foo:k7' ),
+				array( 't:g:foo:k1', 't:g:foo:k2', 't:g:foo:k3', 't:g:foo:k4', 't:1:foo:k5', 't:1:foo:k6', 't:1:foo:k7' ),
 				$redis->del_calls[0]
 			);
-			$this->assertSame( array( 't:bar:x' ), $redis->store );
+			$this->assertSame( array( 't:g:bar:x' ), $redis->store );
 		}
 
 		public function test_incr_decr_use_read_modify_write_and_return_false_on_miss(): void {
@@ -476,10 +532,116 @@ namespace CosmicCache\Tests {
 			$cache->set( 'n', 3, 'g' ); // stored serialized, like everything else
 			$this->assertSame( 4, $cache->incr( 'n', 1, 'g' ) );
 			$this->assertNotContains( 'incrBy', $redis->calls );
+			$this->assertContains( 'eval', $redis->calls );
 
 			$backend = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'backend' );
 			$backend->setAccessible( true );
 			$this->assertSame( 'redis', $backend->getValue( $cache ) );
+		}
+
+		public function test_incr_decr_preserve_ttl_and_clamp_at_zero(): void {
+			$redis = new RedisStoreSpy();
+			$cache = $this->redis_cache();
+			$set   = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'redis' );
+			$set->setAccessible( true );
+			$set->setValue( $cache, $redis );
+
+			$cache->set( 'n', 5, 'g', 60 );
+			$key = array_key_first( $redis->store );
+			$this->assertSame( 60, $redis->ttls[ $key ] );
+			$this->assertSame( 6, $cache->incr( 'n', 1, 'g' ) );
+			$this->assertSame( 60, $redis->ttls[ $key ] );
+			$this->assertSame( 5, $cache->decr( 'n', 1, 'g' ) );
+			$this->assertSame( 60, $redis->ttls[ $key ] );
+
+			// Negative increment clamps to zero like WP_Object_Cache.
+			$cache->set( 'm', 1, 'g' );
+			$this->assertSame( 0, $cache->incr( 'm', -10, 'g' ) );
+			$this->assertSame( 0, $cache->decr( 'm', 10, 'g' ) );
+
+			// Stored false still counts as an existing counter (base 0).
+			$cache->set( 'f', false, 'g' );
+			$this->assertSame( 1, $cache->incr( 'f', 1, 'g' ) );
+		}
+
+		public function test_replace_is_atomic_on_redis_with_xx_and_ttl(): void {
+			$redis = new RedisStoreSpy();
+			$cache = $this->redis_cache();
+			$set   = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'redis' );
+			$set->setAccessible( true );
+			$set->setValue( $cache, $redis );
+
+			$this->assertFalse( $cache->replace( 'missing', 'x', 'g' ) );
+			$this->assertSame( array(), $redis->store );
+
+			$cache->set( 'k', 'old', 'g' );
+			$this->assertTrue( $cache->replace( 'k', 'new', 'g', 60 ) );
+			$this->assertSame( 'new', $cache->get( 'k', 'g' ) );
+			$key = array_key_first( $redis->store );
+			$this->assertSame( 60, $redis->ttls[ $key ] );
+		}
+
+		public function test_flush_returns_false_when_scan_fails(): void {
+			$spy = new RedisGroupSpy( array( 't:1:g:a' ) );
+			$spy->fail_scan = true;
+			$cache = $this->attach_redis(
+				new \CosmicCache_ObjectCache( array( 'backend' => 'array', 'prefix' => 't' ) ),
+				$spy
+			);
+			$this->assertFalse( $cache->flush() );
+
+			$spy2 = new RedisGroupSpy( array( 't:1:g:a' ) );
+			$spy2->fail_scan = true;
+			$cache2 = $this->attach_redis(
+				new \CosmicCache_ObjectCache( array( 'backend' => 'array', 'prefix' => 't' ) ),
+				$spy2
+			);
+			$this->assertFalse( $cache2->flush_group( 'g' ) );
+		}
+
+		public function test_counter_script_preserves_ttl_atomically(): void {
+			$cache  = new \CosmicCache_ObjectCache( array( 'backend' => 'array', 'prefix' => 't' ) );
+			$method = new \ReflectionMethod( \CosmicCache_ObjectCache::class, 'counter_script' );
+			$method->setAccessible( true );
+			$script = (string) $method->invoke( $cache );
+			$this->assertStringContainsString( "redis.call('PTTL'", $script );
+			$this->assertStringContainsString( "redis.call('SET'", $script );
+			$this->assertStringContainsString( 'KEYS[1]', $script );
+		}
+
+		public function test_flush_flags_failed_redis_operation_and_returns_false(): void {
+			$cache = $this->redis_cache();
+			$redis = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'redis' );
+			$redis->setAccessible( true );
+			$redis->getValue( $cache )->throw_on_call = true;
+
+			$this->assertFalse( $cache->flush() );
+			$backend = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'backend' );
+			$backend->setAccessible( true );
+			$this->assertSame( 'array', $backend->getValue( $cache ) );
+
+			$cache2 = $this->redis_cache();
+			$redis2 = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'redis' );
+			$redis2->setAccessible( true );
+			$redis2->getValue( $cache2 )->throw_on_call = true;
+			$this->assertFalse( $cache2->flush_group( 'g' ) );
+		}
+
+		public function test_nonserializable_value_does_not_degrade_redis_backend(): void {
+			$redis = new RedisStoreSpy();
+			$cache = $this->redis_cache();
+			$set   = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'redis' );
+			$set->setAccessible( true );
+			$set->setValue( $cache, $redis );
+
+			$closure = static function () {};
+			$this->assertFalse( $cache->set( 'k', $closure, 'g' ) );
+			$this->assertFalse( $cache->add( 'k', $closure, 'g' ) );
+
+			$backend = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'backend' );
+			$backend->setAccessible( true );
+			$this->assertSame( 'redis', $backend->getValue( $cache ) );
+			$this->assertSame( array(), $redis->store );
 		}
 
 		public function test_wp_cache_get_sets_found_for_missing_false_and_null(): void {
@@ -536,6 +698,74 @@ namespace CosmicCache\Tests {
 
 			$this->assertSame( array(), $cache->get_multiple( array(), 'g' ) );
 			$this->assertSame( array(), $redis->calls );
+		}
+
+		public function test_build_key_encodes_colon_and_glob_characters(): void {
+			$cache  = new \CosmicCache_ObjectCache( array( 'backend' => 'array', 'prefix' => 't' ) );
+			$method = new \ReflectionMethod( \CosmicCache_ObjectCache::class, 'build_key' );
+			$method->setAccessible( true );
+
+			$a = $method->invoke( $cache, 'bar:k', 'foo' );
+			$b = $method->invoke( $cache, 'k', 'foo:bar' );
+			$this->assertSame( 't:1:foo:bar%3Ak', $a );
+			$this->assertSame( 't:1:foo%3Abar:k', $b );
+			$this->assertNotSame( $a, $b );
+
+			$cache->add_global_groups( array( 'global' ) );
+			$this->assertSame( 't:g:global:a%2Ab', $method->invoke( $cache, 'a*b', 'global' ) );
+		}
+
+		public function test_flush_group_does_not_delete_colon_or_glob_collisions(): void {
+			$cache = new \CosmicCache_ObjectCache( array( 'backend' => 'array', 'prefix' => 't' ) );
+			$cache->set( 'a', '1', 'foo' );
+			$cache->set( 'b', '2', 'foo:bar' );
+			$cache->set( 'c', '3', 'foo*' );
+
+			$this->assertTrue( $cache->flush_group( 'foo' ) );
+			$this->assertFalse( $cache->get( 'a', 'foo' ) );
+			$this->assertSame( '2', $cache->get( 'b', 'foo:bar' ) );
+			$this->assertSame( '3', $cache->get( 'c', 'foo*' ) );
+
+			$this->assertTrue( $cache->flush_group( 'foo*' ) );
+			$this->assertFalse( $cache->get( 'c', 'foo*' ) );
+			$this->assertSame( '2', $cache->get( 'b', 'foo:bar' ) );
+		}
+
+		public function test_flush_group_escapes_glob_in_redis_scan_patterns(): void {
+			$redis = new RedisGroupSpy( array(
+				't:1:foo%2A:k1',
+				't:1:fooX:k2',
+			) );
+			$cache = $this->redis_cache();
+			$set   = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'redis' );
+			$set->setAccessible( true );
+			$set->setValue( $cache, $redis );
+
+			$this->assertTrue( $cache->flush_group( 'foo*' ) );
+
+			$this->assertSame( array( 't:g:foo%2A:*', 't:*:foo%2A:*' ), $redis->scan_patterns );
+			$this->assertSame( array( 't:1:fooX:k2' ), $redis->store );
+		}
+
+		public function test_flush_uses_colon_boundary_and_escapes_prefix_glob(): void {
+			$redis = new RedisScanSpy( array(
+				't:1:g:a',
+				't2:1:g:b',
+			) );
+			$cache = $this->redis_cache();
+			$set   = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'redis' );
+			$set->setAccessible( true );
+			$set->setValue( $cache, $redis );
+
+			$this->assertTrue( $cache->flush() );
+			$this->assertSame( array( 't:*' ), array_values( array_unique( $redis->scan_patterns ) ) );
+			$this->assertSame( array( 't2:1:g:b' ), $redis->store );
+
+			$wild = new \CosmicCache_ObjectCache( array( 'backend' => 'array', 'prefix' => 'a*b' ) );
+			$spy  = new RedisGroupSpy( array() );
+			$wild = $this->attach_redis( $wild, $spy );
+			$this->assertTrue( $wild->flush() );
+			$this->assertSame( array( 'a\\*b:*' ), $spy->scan_patterns );
 		}
 
 		public function test_set_multiple_returns_per_key_booleans(): void {
