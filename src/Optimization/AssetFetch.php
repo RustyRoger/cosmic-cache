@@ -19,24 +19,54 @@ trait AssetFetch {
 	/**
 	 * Fetch asset content from disk (preferred) or via HTTP.
 	 *
-	 * @param string $url
+	 * @param string   $url
+	 * @param int|null $max_bytes Optional size cap (defaults to 2 MB).
 	 * @return string|null
 	 */
-	private function fetch( string $url ): ?string {
+	private function fetch( string $url, ?int $max_bytes = null ): ?string {
+		$cap = null === $max_bytes ? 2097152 : max( 1, $max_bytes );
+
 		$path = $this->url_to_path( $url );
 		if ( $path && is_file( $path ) ) {
-			$content = file_get_contents( $path );
-			return false === $content ? null : $content;
+			$size = @filesize( $path );
+			if ( false === $size || $size > $cap ) {
+				return null;
+			}
+			$content = file_get_contents( $path, false, null, 0, $cap + 1 );
+			if ( false === $content || strlen( $content ) > $cap ) {
+				return null;
+			}
+			return $content;
 		}
 
 		if ( ! function_exists( 'wp_remote_get' ) ) {
 			return null;
 		}
-		$response = wp_remote_get( $url, array( 'timeout' => 5 ) );
+		$args = array(
+			'timeout'               => 5,
+			'redirection'           => 0,
+			'limit_response_size'   => $cap + 1,
+			'reject_unsafe_urls'    => true,
+		);
+		if ( function_exists( 'wp_safe_remote_get' ) ) {
+			$response = wp_safe_remote_get( $url, $args );
+		} else {
+			$response = wp_remote_get( $url, $args );
+		}
 		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
 			return null;
 		}
-		return (string) wp_remote_retrieve_body( $response );
+		if ( function_exists( 'wp_remote_retrieve_header' ) ) {
+			$length = wp_remote_retrieve_header( $response, 'content-length' );
+			if ( is_array( $length ) ) {
+				$length = end( $length );
+			}
+			if ( is_numeric( $length ) && (int) $length > $cap ) {
+				return null;
+			}
+		}
+		$body = (string) wp_remote_retrieve_body( $response );
+		return strlen( $body ) > $cap ? null : $body;
 	}
 
 	/**

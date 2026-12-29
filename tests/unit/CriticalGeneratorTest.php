@@ -263,6 +263,58 @@ class CriticalGeneratorTest extends TestCase {
 		$this->assertArrayNotHasKey( 'error', $result );
 	}
 
+	public function test_url_allowed_rejects_cross_origin_schemes_and_userinfo(): void {
+		$method = new \ReflectionMethod( CriticalGenerator::class, 'url_allowed' );
+		$method->setAccessible( true );
+		$gen = new CriticalGenerator();
+
+		$this->assertTrue( $method->invoke( $gen, 'https://example.com/' ) );
+		$this->assertTrue( $method->invoke( $gen, 'http://example.com/page/' ) );
+		$this->assertFalse( $method->invoke( $gen, 'http://169.254.169.254/latest/meta-data/' ) );
+		$this->assertFalse( $method->invoke( $gen, 'http://127.0.0.1:6379/' ) );
+		$this->assertFalse( $method->invoke( $gen, 'https://evil.example.com/page/' ) );
+		$this->assertFalse( $method->invoke( $gen, 'https://user@example.com/page/' ) );
+		$this->assertFalse( $method->invoke( $gen, 'ftp://example.com/x' ) );
+	}
+
+	public function test_run_skips_disallowed_urls_without_calling_fetcher(): void {
+		$called = false;
+		$gen    = new CriticalGenerator();
+		$result = $gen->run(
+			array( 'http://127.0.0.1:6379/' ),
+			$this->settings(),
+			function () use ( &$called ) {
+				$called = true;
+				return '<html><body><p>x</p></body></html>';
+			}
+		);
+
+		$this->assertFalse( $called );
+		$this->assertArrayHasKey( 'error', $result );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 */
+	public function test_cached_html_fallback_is_skipped_when_variants_enabled(): void {
+		$root = WP_CONTENT_DIR . '/cache/cosmic/https/example.com';
+		@mkdir( $root, 0777, true );
+		$file = $root . '/' . sha1( 'https://example.com/' ) . '.html';
+		file_put_contents( $file, '<html><body><p>cached</p></body></html>' );
+
+		$method = new \ReflectionMethod( CriticalGenerator::class, 'cached_html' );
+		$method->setAccessible( true );
+		$gen = new CriticalGenerator();
+
+		$GLOBALS['cosmic_test_options'] = array();
+		$this->assertStringContainsString( 'cached', (string) $method->invoke( $gen, 'https://example.com/' ) );
+
+		$GLOBALS['cosmic_test_options'][ \CosmicCache\Config::OPTION_KEY ] = array( 'cache_mobile' => true );
+		$this->assertNull( $method->invoke( $gen, 'https://example.com/' ) );
+
+		@unlink( $file );
+	}
+
 	// --- Draft / apply / revert ---
 
 	public function test_draft_apply_revert_roundtrip(): void {

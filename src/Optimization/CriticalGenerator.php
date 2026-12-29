@@ -30,6 +30,9 @@ final class CriticalGenerator {
 	/** Max total CSS bytes analyzed per run (abort past this). */
 	public const MAX_CSS_BYTES = 1048576;
 
+	/** Max bytes accepted for a fetched/cached HTML page. */
+	public const MAX_PAGE_BYTES = 1048576;
+
 	/** Max wall-clock seconds per run (abort past this). */
 	public const MAX_TIME = 20.0;
 
@@ -112,7 +115,10 @@ final class CriticalGenerator {
 				return array( 'error' => __( 'Critical CSS generation hit its time budget — no draft was saved. Try fewer URLs.', 'cosmic-cache' ) );
 			}
 
-			$html = $this->page_html( $url, $fetch_html );
+			$html = $this->page_html( $url, $fetch_html, $t0 + self::MAX_TIME );
+			if ( microtime( true ) - $t0 > self::MAX_TIME ) {
+				return array( 'error' => __( 'Critical CSS generation hit its time budget — no draft was saved. Try fewer URLs.', 'cosmic-cache' ) );
+			}
 			if ( null === $html || '' === trim( $html ) ) {
 				$warnings[] = sprintf(
 					/* translators: %s: page URL. */
@@ -121,8 +127,19 @@ final class CriticalGenerator {
 				);
 				continue;
 			}
+			if ( strlen( $html ) > self::MAX_PAGE_BYTES ) {
+				$warnings[] = sprintf(
+					/* translators: %s: page URL. */
+					__( 'Skipped %s: page HTML exceeds the size limit.', 'cosmic-cache' ),
+					$url
+				);
+				continue;
+			}
 
 			$index = $this->fold_index( $html );
+			if ( microtime( true ) - $t0 > self::MAX_TIME ) {
+				return array( 'error' => __( 'Critical CSS generation hit its time budget — no draft was saved. Try fewer URLs.', 'cosmic-cache' ) );
+			}
 			if ( ! $index ) {
 				$warnings[] = sprintf(
 					/* translators: %s: page URL. */
@@ -148,7 +165,10 @@ final class CriticalGenerator {
 					continue;
 				}
 
-				$css = null !== $fetch_css ? $fetch_css( $sheet['url'] ) : $this->fetch( $sheet['url'] );
+				$remaining = self::MAX_CSS_BYTES - $total_bytes;
+				$css       = null !== $fetch_css
+					? $fetch_css( $sheet['url'] )
+					: $this->fetch( $sheet['url'], $remaining );
 				if ( null === $css || '' === trim( $css ) ) {
 					$warnings[] = sprintf(
 						/* translators: %s: stylesheet URL. */
@@ -157,13 +177,19 @@ final class CriticalGenerator {
 					);
 					continue;
 				}
-
-				$total_bytes += strlen( $css );
-				if ( $total_bytes > self::MAX_CSS_BYTES ) {
+				if ( strlen( $css ) > $remaining ) {
 					return array( 'error' => __( 'Critical CSS generation hit its size budget — no draft was saved. Exclude heavy stylesheets and retry.', 'cosmic-cache' ) );
 				}
 
+				$total_bytes += strlen( $css );
+				if ( microtime( true ) - $t0 > self::MAX_TIME ) {
+					return array( 'error' => __( 'Critical CSS generation hit its time budget — no draft was saved. Try fewer URLs.', 'cosmic-cache' ) );
+				}
+
 				$parsed = CssParser::parse( $css );
+				if ( microtime( true ) - $t0 > self::MAX_TIME ) {
+					return array( 'error' => __( 'Critical CSS generation hit its time budget — no draft was saved. Try fewer URLs.', 'cosmic-cache' ) );
+				}
 
 				if ( $parsed['imports'] > 0 ) {
 					$warnings[] = sprintf(
@@ -228,34 +254,172 @@ final class CriticalGenerator {
 	}
 
 	/**
-	 * Fetch page HTML: loopback HTTP first, cached file on disk as fallback.
+	 * Fetch page HTML: same-origin HTTP first, cached file on disk as fallback.
 	 *
 	 * @param string        $url
 	 * @param callable|null $fetch_html
+	 * @param float         $deadline Absolute microtime deadline.
 	 * @return string|null
 	 */
-	private function page_html( string $url, ?callable $fetch_html ): ?string {
+	private function page_html( string $url, ?callable $fetch_html, float $deadline = 0.0 ): ?string {
+		if ( ! $this->url_allowed( $url ) ) {
+			return null;
+		}
+
 		if ( null !== $fetch_html ) {
-			return $fetch_html( $url );
+			$html = $fetch_html( $url );
+			return ( is_string( $html ) && strlen( $html ) <= self::MAX_PAGE_BYTES ) ? $html : null;
 		}
 
 		if ( function_exists( 'wp_remote_get' ) ) {
-			$response = wp_remote_get(
-				$url,
-				array(
-					'timeout'   => 8,
-					'sslverify' => false,
-				)
-			);
-			if ( ! is_wp_error( $response ) && 200 === (int) wp_remote_retrieve_response_code( $response ) ) {
-				$body = (string) wp_remote_retrieve_body( $response );
-				if ( '' !== trim( $body ) ) {
-					return $body;
-				}
+			$remote = $this->remote_page_html( $url, $deadline );
+			if ( null !== $remote ) {
+				return $remote;
 			}
 		}
 
 		return $this->cached_html( $url );
+	}
+
+	/**
+	 * Fetch the page over HTTP(S) with same-origin validation on every redirect
+	 * hop, TLS verification and hard size/time caps (SEC-6).
+	 *
+	 * @param string $url
+	 * @param float  $deadline
+	 * @return string|null
+	 */
+	private function remote_page_html( string $url, float $deadline ): ?string {
+		$current = $url;
+		for ( $hop = 0; $hop <= 3; $hop++ ) {
+			if ( ! $this->url_allowed( $current ) ) {
+				return null;
+			}
+			$remaining = $deadline > 0.0 ? $deadline - microtime( true ) : 8.0;
+			if ( $remaining <= 0.2 ) {
+				return null;
+			}
+			$args = array(
+				'timeout'             => min( 8.0, max( 1.0, $remaining ) ),
+				'redirection'         => 0,
+				'sslverify'           => true,
+				'limit_response_size' => self::MAX_PAGE_BYTES + 1,
+			);
+			if ( function_exists( 'wp_safe_remote_get' ) ) {
+				$response = wp_safe_remote_get( $current, $args );
+			} else {
+				$args['reject_unsafe_urls'] = true;
+				$response = wp_remote_get( $current, $args );
+			}
+			if ( is_wp_error( $response ) ) {
+				return null;
+			}
+			$code = (int) wp_remote_retrieve_response_code( $response );
+			if ( $code >= 300 && $code < 400 && $hop < 3 ) {
+				$location = '';
+				if ( function_exists( 'wp_remote_retrieve_header' ) ) {
+					$location = wp_remote_retrieve_header( $response, 'location' );
+					if ( is_array( $location ) ) {
+						$location = end( $location );
+					}
+				}
+				$location = is_string( $location ) ? trim( $location ) : '';
+				$next     = '' !== $location ? $this->resolve_location( $location, $current ) : null;
+				if ( null === $next || ! $this->url_allowed( $next ) ) {
+					return null;
+				}
+				$current = $next;
+				continue;
+			}
+			if ( 200 !== $code ) {
+				return null;
+			}
+			if ( function_exists( 'wp_remote_retrieve_header' ) ) {
+				$length = wp_remote_retrieve_header( $response, 'content-length' );
+				if ( is_array( $length ) ) {
+					$length = end( $length );
+				}
+				if ( is_numeric( $length ) && (int) $length > self::MAX_PAGE_BYTES ) {
+					return null;
+				}
+			}
+			$body = (string) wp_remote_retrieve_body( $response );
+			if ( strlen( $body ) > self::MAX_PAGE_BYTES ) {
+				return null;
+			}
+			return '' !== trim( $body ) ? $body : null;
+		}
+		return null;
+	}
+
+	/**
+	 * Is a URL safe to fetch for critical-CSS analysis? Same origin as the
+	 * site, http(s) only, no userinfo (SEC-6).
+	 *
+	 * @param string $url
+	 * @return bool
+	 */
+	private function url_allowed( string $url ): bool {
+		$parts = parse_url( $url );
+		if ( ! is_array( $parts ) || empty( $parts['host'] ) ) {
+			return false;
+		}
+		if ( isset( $parts['user'] ) || isset( $parts['pass'] ) ) {
+			return false;
+		}
+		$scheme = strtolower( (string) ( $parts['scheme'] ?? '' ) );
+		if ( ! in_array( $scheme, array( 'http', 'https' ), true ) ) {
+			return false;
+		}
+		$home = function_exists( 'home_url' ) ? (string) home_url( '/' ) : '';
+		if ( '' === $home ) {
+			return false;
+		}
+		$home_host = strtolower( (string) parse_url( $home, PHP_URL_HOST ) );
+		if ( '' === $home_host || strtolower( (string) $parts['host'] ) !== $home_host ) {
+			return false;
+		}
+		$home_path = (string) parse_url( $home, PHP_URL_PATH );
+		$url_path  = (string) ( $parts['path'] ?? '/' );
+		if ( '' !== $home_path && '/' !== $home_path ) {
+			$prefix = rtrim( $home_path, '/' );
+			if ( $url_path !== $prefix && 0 !== strpos( $url_path, $prefix . '/' ) ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Resolve a redirect Location against the current URL.
+	 *
+	 * @param string $location
+	 * @param string $base
+	 * @return string|null
+	 */
+	private function resolve_location( string $location, string $base ): ?string {
+		$location = trim( $location );
+		if ( '' === $location ) {
+			return null;
+		}
+		if ( preg_match( '#^https?://#i', $location ) ) {
+			return $location;
+		}
+		$parts = parse_url( $base );
+		if ( ! is_array( $parts ) || empty( $parts['scheme'] ) || empty( $parts['host'] ) ) {
+			return null;
+		}
+		$scheme = strtolower( (string) $parts['scheme'] );
+		$origin = $scheme . '://' . (string) $parts['host'] . ( isset( $parts['port'] ) ? ':' . (int) $parts['port'] : '' );
+		if ( 0 === strpos( $location, '//' ) ) {
+			return $scheme . ':' . $location;
+		}
+		if ( 0 === strpos( $location, '/' ) ) {
+			return $origin . $location;
+		}
+		$base_path = (string) ( $parts['path'] ?? '/' );
+		$dir       = substr( $base_path, 0, (int) strrpos( $base_path, '/' ) + 1 );
+		return $origin . $dir . $location;
 	}
 
 	/**
@@ -284,13 +448,24 @@ final class CriticalGenerator {
 		}
 
 		$settings = function_exists( 'get_option' ) ? \CosmicCache\Config::load() : array();
-		$env      = array(
+		// Variant-dependent caches cannot be resolved from a synthetic
+		// anonymous env: skip the fallback instead of returning a wrong variant.
+		if ( Vary::hasVariants( $settings ) ) {
+			return null;
+		}
+
+		$query = array();
+		$qs    = (string) ( $parts['query'] ?? '' );
+		if ( '' !== $qs ) {
+			parse_str( $qs, $query );
+		}
+		$env = array(
 			'scheme'  => $scheme,
 			'host'    => $host,
 			'path'    => '/' . ltrim( (string) ( $parts['path'] ?? '/' ), '/' ),
 			'method'  => 'GET',
 			'ua'      => '',
-			'query'   => array(),
+			'query'   => $query,
 			'cookies' => array(),
 		);
 
@@ -298,9 +473,13 @@ final class CriticalGenerator {
 		if ( '' === $file || ! is_file( $file ) ) {
 			return null;
 		}
+		$size = @filesize( $file );
+		if ( false === $size || $size > self::MAX_PAGE_BYTES ) {
+			return null;
+		}
 
-		$html = file_get_contents( $file );
-		return ( false === $html || '' === trim( $html ) ) ? null : $html;
+		$html = file_get_contents( $file, false, null, 0, self::MAX_PAGE_BYTES + 1 );
+		return ( false === $html || strlen( $html ) > self::MAX_PAGE_BYTES || '' === trim( $html ) ) ? null : $html;
 	}
 
 	/**
