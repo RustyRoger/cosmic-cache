@@ -322,12 +322,17 @@ class PurgerTest extends TestCase {
 
 	public function test_full_purge_keeps_config(): void {
 		file_put_contents( $this->root . '/a.html', 'x' );
+		@mkdir( Vary::cacheRoot() . '/combined', 0755, true );
+		file_put_contents( Vary::cacheRoot() . '/combined/abc.css', 'body{}' );
+		file_put_contents( Vary::cacheRoot() . '/combined/def.js', 'var x=1;' );
 		file_put_contents( Vary::cacheRoot() . '/config.php', "<?php return array();\n" );
 
 		$purger = new Purger();
 		$purger->purge_all();
 
 		$this->assertFileDoesNotExist( $this->root . '/a.html' );
+		$this->assertFileDoesNotExist( Vary::cacheRoot() . '/combined/abc.css' );
+		$this->assertFileDoesNotExist( Vary::cacheRoot() . '/combined/def.js' );
 		$this->assertFileExists( Vary::cacheRoot() . '/config.php' );
 	}
 

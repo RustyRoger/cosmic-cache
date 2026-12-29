@@ -112,6 +112,39 @@ class DiskTest extends TestCase {
 		$this->assertFileExists( $root . '/page-5.html' );
 	}
 
+	public function test_gc_expires_and_caps_combined_bundles(): void {
+		$root = $this->tmp . '/root';
+		$dir  = $root . '/combined';
+		mkdir( $dir, 0755, true );
+
+		$old   = $dir . '/old.css';
+		$fresh = $dir . '/fresh.js';
+		file_put_contents( $old, 'a{}' );
+		file_put_contents( $fresh, 'var a=1;' );
+		touch( $old, time() - 5000 );
+		touch( $fresh, time() );
+
+		$settings = array( 'gzip' => false, 'brotli' => false, 'ttl' => 10 );
+		$this->assertSame( 1, Disk::gc( $settings, 100, $root ) );
+		$this->assertFileDoesNotExist( $old );
+		$this->assertFileExists( $fresh );
+
+		// Cap eviction: oldest combined files go first.
+		$now = time();
+		for ( $i = 1; $i <= 4; $i++ ) {
+			$file = $dir . '/bundle-' . $i . '.css';
+			file_put_contents( $file, 'x' );
+			touch( $file, $now - ( 5 - $i ) * 60 );
+		}
+		$settings['ttl'] = 0;
+		$this->assertSame( 3, Disk::gc( $settings, 100, $root, 100, 2 ) );
+		$this->assertFileDoesNotExist( $dir . '/bundle-1.css' );
+		$this->assertFileDoesNotExist( $dir . '/bundle-2.css' );
+		$this->assertFileDoesNotExist( $dir . '/bundle-3.css' );
+		$this->assertFileExists( $dir . '/bundle-4.css' );
+		$this->assertFileExists( $dir . '/fresh.js' );
+	}
+
 	public function test_gc_sweeps_orphaned_tmp_files(): void {
 		$settings = array( 'gzip' => false, 'brotli' => false, 'ttl' => 0 );
 

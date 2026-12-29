@@ -63,6 +63,11 @@ final class Disk {
 	public const MAX_FILES = 50000;
 
 	/**
+	 * Hard cap on combined CSS/JS bundles. Beyond this the GC evicts oldest.
+	 */
+	public const MAX_COMBINED_FILES = 2000;
+
+	/**
 	 * An orphaned atomic-write temp file older than this is removed.
 	 */
 	private const TMP_ORPHAN_AGE = 1800;
@@ -76,17 +81,19 @@ final class Disk {
 	 * @param int                 $max_files Budget for one run.
 	 * @param string|null         $root Optional explicit root (tests).
 	 * @param int                 $cap Highest allowed cache-entry count.
+	 * @param int                 $combined_cap Highest allowed combined asset count.
 	 * @return int Number of files deleted.
 	 */
-	public static function gc( array $settings, int $max_files = 1000, ?string $root = null, int $cap = self::MAX_FILES ): int {
+	public static function gc( array $settings, int $max_files = 1000, ?string $root = null, int $cap = self::MAX_FILES, int $combined_cap = self::MAX_COMBINED_FILES ): int {
 		$root = $root ?? \CosmicCache\Cache\Vary::cacheRoot();
 		if ( '' === $root || is_link( $root ) || ! is_dir( $root ) ) {
 			return 0;
 		}
 
-		$now     = time();
-		$deleted = 0;
-		$ttl     = (int) $settings['ttl'];
+		$now          = time();
+		$deleted      = 0;
+		$ttl          = (int) ( $settings['ttl'] ?? 0 );
+		$combined_ttl = $ttl > 0 ? $ttl + 3600 : 0;
 
 		$iterator = new \RecursiveIteratorIterator(
 			new \RecursiveDirectoryIterator( $root, \FilesystemIterator::SKIP_DOTS ),
@@ -112,6 +119,16 @@ final class Disk {
 				continue;
 			}
 
+			// Combined bundles are content-hashed; Combine touches them on
+			// reference, so they expire after TTL + grace once unreferenced.
+			if ( self::is_combined_asset( $path ) ) {
+				if ( $combined_ttl > 0 && ( $now - (int) $file->getMTime() ) > $combined_ttl ) {
+					@unlink( $path );
+					++$deleted;
+				}
+				continue;
+			}
+
 			// TTL expiry on cache entries (html only; variants share the html
 			// mtime they were written from, so deleting the html clears them).
 			if ( $ttl > 0 && '.html' === substr( $name, -5 ) && ( $now - (int) $file->getMTime() ) > $ttl ) {
@@ -123,7 +140,7 @@ final class Disk {
 		// Disk cap: evict the oldest entries first when over the cap, bounded
 		// by the remaining per-run budget.
 		if ( $deleted < $max_files ) {
-			foreach ( self::over_cap_entries( $root, $cap ) as $path ) {
+			foreach ( self::over_cap_entries( $root, $cap, false ) as $path ) {
 				if ( $deleted >= $max_files ) {
 					break;
 				}
@@ -132,18 +149,40 @@ final class Disk {
 			}
 		}
 
+		// Combined bundle cap: oldest content-hashed files are evicted first.
+		if ( $deleted < $max_files ) {
+			foreach ( self::over_cap_entries( $root, $combined_cap, true ) as $path ) {
+				if ( $deleted >= $max_files ) {
+					break;
+				}
+				@unlink( $path );
+				++$deleted;
+			}
+		}
+
 		return $deleted;
 	}
 
 	/**
-	 * The oldest cache entries that must be evicted to get back under $cap,
-	 * or an empty array when already at or below the cap.
+	 * Is this path a combined CSS/JS bundle under <root>/combined/?
+	 *
+	 * @param string $path
+	 * @return bool
+	 */
+	private static function is_combined_asset( string $path ): bool {
+		return 1 === preg_match( '#[/\\\\]combined[/\\\\][^/\\\\]+\.(?:css|js)$#i', $path );
+	}
+
+	/**
+	 * The oldest entries that must be evicted to get back under $cap, or an
+	 * empty array when already at or below the cap.
 	 *
 	 * @param string $root
 	 * @param int    $cap
+	 * @param bool   $combined_only Restrict to combined css/js bundles.
 	 * @return array<int,string> File paths, oldest first.
 	 */
-	private static function over_cap_entries( string $root, int $cap ): array {
+	private static function over_cap_entries( string $root, int $cap, bool $combined_only = false ): array {
 		if ( '' === $root || is_link( $root ) || ! is_dir( $root ) ) {
 			return array();
 		}
@@ -159,10 +198,15 @@ final class Disk {
 				continue;
 			}
 			$name = $file->getFilename();
-			if ( '.html' !== substr( $name, -5 ) || 'config.php' === $name || 'debug.log' === $name ) {
+			$path = $file->getPathname();
+			if ( $combined_only ) {
+				if ( ! self::is_combined_asset( $path ) ) {
+					continue;
+				}
+			} elseif ( '.html' !== substr( $name, -5 ) || 'config.php' === $name || 'debug.log' === $name ) {
 				continue;
 			}
-			$entries[] = array( (int) $file->getMTime(), $file->getPathname() );
+			$entries[] = array( (int) $file->getMTime(), $path );
 		}
 
 		if ( count( $entries ) <= $cap ) {

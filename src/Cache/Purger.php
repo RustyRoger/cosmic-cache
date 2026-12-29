@@ -190,7 +190,9 @@ final class Purger {
 			if ( 'config.php' === $name || 'debug.log' === $name ) {
 				continue;
 			}
-			if ( 1 === preg_match( '/\.(html|gz|br)$/', $name ) ) {
+			$is_entry    = 1 === preg_match( '/\.(html|gz|br)$/', $name );
+			$is_combined = 1 === preg_match( '#[/\\\\]combined[/\\\\][^/\\\\]+\.(?:css|js)$#i', $file->getPathname() );
+			if ( $is_entry || $is_combined ) {
 				@unlink( $file->getPathname() );
 				++$count;
 			}

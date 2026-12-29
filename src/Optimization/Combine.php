@@ -261,6 +261,10 @@ final class Combine {
 
 		if ( ! is_file( $file ) ) {
 			\CosmicCache\Cache\Storage\Disk::atomicWrite( $file, $content );
+		} else {
+			// Refresh the mtime: the bundle is still referenced by a freshly
+			// captured page, so GC must not treat it as orphaned (OP-14).
+			@touch( $file );
 		}
 
 		return $public_dir . '/' . $hash . '.' . $type;
