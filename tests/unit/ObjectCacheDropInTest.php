@@ -341,17 +341,51 @@ namespace CosmicCache\Tests {
 			$this->assertSame( 'Hello', $decoded->post_title );
 		}
 
-		public function test_decode_never_instantiates_unknown_gadget_classes(): void {
+		public function test_decode_roundtrips_custom_classes_by_default(): void {
 			$method = new \ReflectionMethod( \CosmicCache_ObjectCache::class, 'decode' );
 			$method->setAccessible( true );
 			$cache = new \CosmicCache_ObjectCache( array( 'backend' => 'array', 'prefix' => 't' ) );
 
-			// A non-allowlisted class must degrade to __PHP_Incomplete_Class,
-			// never be instantiated (object-injection guard).
-			$gadget = new \CosmicCache\Tests\GadgetPayload();
+			// Standard object cache contract: objects from core or plugins
+			// round-trip (D-1), and every scalar/array shape survives too.
+			$gadget  = new \CosmicCache\Tests\GadgetPayload();
 			$decoded = $method->invoke( $cache, serialize( $gadget ) );
-			$this->assertNotInstanceOf( \CosmicCache\Tests\GadgetPayload::class, $decoded );
-			$this->assertInstanceOf( \__PHP_Incomplete_Class::class, $decoded );
+			$this->assertInstanceOf( \CosmicCache\Tests\GadgetPayload::class, $decoded );
+			$this->assertSame( 'boom', $decoded->prop );
+
+			$this->assertSame( 0, $method->invoke( $cache, serialize( 0 ) ) );
+			$this->assertSame( false, $method->invoke( $cache, serialize( false ) ) );
+			$this->assertSame( 'b:0;', serialize( false ) );
+			$this->assertNull( $method->invoke( $cache, serialize( null ) ) );
+			$this->assertSame( array( 'a' => 1 ), $method->invoke( $cache, serialize( array( 'a' => 1 ) ) ) );
+		}
+
+		public function test_decode_filter_can_restrict_allowed_classes(): void {
+			$method = new \ReflectionMethod( \CosmicCache_ObjectCache::class, 'decode' );
+			$method->setAccessible( true );
+			$cache = new \CosmicCache_ObjectCache( array( 'backend' => 'array', 'prefix' => 't' ) );
+
+			GLOBALS_filters_clear();
+			add_filter(
+				'cosmic_cache_object_cache_allowed_classes',
+				static function () {
+					return array( 'WP_Post' );
+				}
+			);
+
+			try {
+				$gadget  = new \CosmicCache\Tests\GadgetPayload();
+				$decoded = $method->invoke( $cache, serialize( $gadget ) );
+				$this->assertInstanceOf( \__PHP_Incomplete_Class::class, $decoded );
+
+				$wp_post = new \WP_Post();
+				$wp_post->post_title = 'Allowed';
+				$decoded = $method->invoke( $cache, serialize( $wp_post ) );
+				$this->assertInstanceOf( \WP_Post::class, $decoded );
+				$this->assertSame( 'Allowed', $decoded->post_title );
+			} finally {
+				GLOBALS_filters_clear();
+			}
 		}
 
 		public function test_flush_runtime_never_touches_persistent_redis(): void {

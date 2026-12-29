@@ -833,56 +833,31 @@ if ( 'apcu' === $this->backend ) {
 		}
 
 		/**
-		 * Classes WordPress persists through the object cache that must
-		 * round-trip through unserialize(). Anything NOT listed is never
-		 * instantiated (PHP object injection guard); it degrades to
-		 * __PHP_Incomplete_Class.
-		 *
-		 * Keep this aligned with what core stores in persistent groups
-		 * (posts/users/terms/comments/options/blogs/sites/…). Plugin-defined
-		 * classes are deliberately excluded until they opt in via the
-		 * cosmic_cache_object_cache_allowed_classes filter.
-		 *
-		 * @var array<int,string>
-		 */
-		private static $allowed_classes = array(
-			'stdClass',
-			'WP_Post',
-			'WP_User',
-			'WP_Term',
-			'WP_Comment',
-			'WP_Error',
-			'WP_Query',
-			'WP_Site',
-			'WP_Network',
-			'WP_User_Query',
-			'WP_Term_Query',
-			'WP_Comment_Query',
-			'WP_Meta_Query',
-			'WP_Date_Query',
-			'WP_Post_Type',
-			'WP_Role',
-			'WP_Theme',
-			'WP_Block_Type',
-		);
-
-		/**
-		 * Decode a stored value. Only curated core classes (see
-		 * $allowed_classes) are instantiated; arbitrary gadget classes stay
-		 * inert. Plugins may extend the list via the
-		 * cosmic_cache_object_cache_allowed_classes filter.
+		 * Decode a stored value using standard PHP unserialization so any
+		 * class WordPress or a plugin stored in the cache round-trips like
+		 * it does with APCu and other drop-ins. Operators who want to tighten
+		 * the surface can return an array of allowed class names from the
+		 * cosmic_cache_object_cache_allowed_classes filter (default true =
+		 * no restriction); the filter only runs for payloads that actually
+		 * contain an object.
 		 *
 		 * @param string $value
 		 * @return mixed
 		 */
 		private function decode( $value ) {
-			$allowed = self::$allowed_classes;
-			if ( function_exists( 'apply_filters' ) ) {
-				$allowed = apply_filters( 'cosmic_cache_object_cache_allowed_classes', $allowed );
-			}
-			$allowed = array_values( array_map( 'strval', (array) $allowed ) );
+			$has_object = is_string( $value )
+				&& ( false !== strpos( $value, 'O:' ) || false !== strpos( $value, 'C:' ) );
 
-			$decoded = @unserialize( $value, array( 'allowed_classes' => $allowed ) );
+			if ( $has_object && function_exists( 'apply_filters' ) ) {
+				$allowed = apply_filters( 'cosmic_cache_object_cache_allowed_classes', true );
+				if ( is_array( $allowed ) ) {
+					$allowed = array_values( array_map( 'strval', $allowed ) );
+					$decoded = @unserialize( $value, array( 'allowed_classes' => $allowed ) );
+					return false === $decoded && 'b:0;' !== $value ? false : $decoded;
+				}
+			}
+
+			$decoded = @unserialize( $value );
 			return false === $decoded && 'b:0;' !== $value ? false : $decoded;
 		}
 

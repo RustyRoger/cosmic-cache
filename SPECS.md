@@ -298,7 +298,7 @@ Purges within one request are **deferred to `shutdown`** and de-duplicated to av
 - **Never overwrites a non-Cosmic object-cache drop-in** without explicit confirmation.
 - Transient/object TTLs pass through; no default TTL (mirrors WP behavior).
 - **Fail-open**: the drop-in never fatals. A missing `ext-redis`/`Redis` class, a connect timeout (0.2 s), or any runtime `RedisException` on an op degrades that op — and, on repeated failure, the whole backend — to the in-process array cache, with one logged notice. The WP site keeps working.
-- **Decode guard**: `unserialize` runs with `allowed_classes = [stdClass]` so WP's own cached stdClass values (e.g. `alloptions`) round-trip while arbitrary gadget classes are never instantiated.
+- **Decode**: standard `unserialize()` so legacy `wp_cache_set()` values and plugin/core classes (including `stdClass`, `WP_Post`, `WP_Error`, plugin transients, PHP 8.1+ enums) round-trip exactly like APCu and other drop-ins. A `cosmic_cache_object_cache_allowed_classes` filter may return an array of allowed class names to tighten deserialization; its default is `true` (unrestricted) and it only runs for serialized payloads containing objects.
 
 ---
 
