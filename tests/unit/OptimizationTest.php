@@ -424,11 +424,61 @@ class OptimizationTest extends TestCase {
 
 		$this->assertStringContainsString( '<style id="cosmic-critical-css">body{color:#333}</style>', $out );
 		$this->assertSame( 2, substr_count( $out, 'rel="preload" as="style"' ) );
-		$this->assertSame( 2, substr_count( $out, 'onload="this.onload=null;this.rel=\'stylesheet\'"' ) );
+		$this->assertSame( 2, substr_count( $out, 'data-cosmic-preload="1"' ) );
+		// CSP-safe: no inline event handler; a single loader script swaps rel.
+		$this->assertStringNotContainsString( 'onload=', $out );
+		$this->assertSame( 1, substr_count( $out, "addEventListener('load',a)" ) );
 		// Every async'd sheet keeps a <noscript> fallback with the original tag.
 		$this->assertSame( 2, substr_count( $out, '<noscript><link rel="stylesheet" href="http://example.com/' ) );
 		// No live render-blocking stylesheet remains outside noscript.
 		$this->assertSame( 2, substr_count( $out, '</noscript>' ) );
+	}
+
+	public function test_criticalcss_never_activates_alternate_stylesheet(): void {
+		$html = '<html><head><link rel="alternate stylesheet" href="http://example.com/alt.css">'
+			. '<link rel="stylesheet" href="http://example.com/main.css"></head></html>';
+		$out  = ( new CriticalCSS() )->process(
+			$html,
+			$this->settings( array(
+				'critical_css_enabled' => true,
+				'critical_css'         => 'body{color:#333}',
+			) )
+		);
+
+		$this->assertStringContainsString( '<link rel="alternate stylesheet" href="http://example.com/alt.css">', $out );
+		$this->assertStringNotContainsString( 'rel="preload" as="style" data-cosmic-preload="1" href="http://example.com/alt.css"', $out );
+		$this->assertSame( 1, substr_count( $out, 'data-cosmic-preload="1"' ) );
+	}
+
+	public function test_criticalcss_escapes_style_closing_sequence_and_propagates_nonce(): void {
+		$html = '<html><head><script nonce="abc123">var x=1;</script>'
+			. '<link rel="stylesheet" href="http://example.com/a.css"></head><body></body></html>';
+		$out  = ( new CriticalCSS() )->process(
+			$html,
+			$this->settings( array(
+				'critical_css_enabled' => true,
+				'critical_css'         => '.a{content:"</style><script>alert(1)</script>"}',
+			) )
+		);
+
+		// The snippet cannot close the style element early.
+		$this->assertStringContainsString( '.a{content:"<\\/style><script>alert(1)</script>"}', $out );
+		$this->assertStringNotContainsString( '<style id="cosmic-critical-css">.a{content:"</style>', $out );
+		// The loader reuses the page CSP nonce.
+		$this->assertStringContainsString( '<script nonce="abc123">(function(){var l=document.querySelectorAll', $out );
+	}
+
+	public function test_criticalcss_injects_loader_without_head(): void {
+		$html = '<html><body><link rel="stylesheet" href="http://example.com/a.css"><p>x</p></body></html>';
+		$out  = ( new CriticalCSS() )->process(
+			$html,
+			$this->settings( array(
+				'critical_css_enabled' => true,
+				'critical_css'         => 'body{color:#333}',
+			) )
+		);
+		$this->assertStringContainsString( 'data-cosmic-preload="1"', $out );
+		$this->assertStringContainsString( "addEventListener('load',a)", $out );
 	}
 
 	public function test_criticalcss_keeps_excluded_and_non_all_media_links(): void {
