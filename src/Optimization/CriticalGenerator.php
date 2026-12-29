@@ -180,9 +180,17 @@ final class CriticalGenerator {
 				foreach ( $parsed['keyframes'] as $frame ) {
 					$keyframes[ $frame['name'] ] = $frame['css'];
 				}
+				if ( ! empty( $parsed['unsupported'] ) ) {
+					$warnings[] = sprintf(
+						/* translators: 1: stylesheet URL, 2: unsupported at-rule names. */
+						__( 'Stylesheet %1$s uses unsupported at-rule(s) (%2$s); those rules were not analyzed.', 'cosmic-cache' ),
+						$sheet['url'],
+						implode( ', ', array_unique( $parsed['unsupported'] ) )
+					);
+				}
 
 				foreach ( $parsed['rules'] as $rule ) {
-					if ( $this->is_print_only( $rule['media'] ) ) {
+					if ( $this->rule_is_print_only( $rule ) ) {
 						++$dropped;
 						continue;
 					}
@@ -364,7 +372,10 @@ final class CriticalGenerator {
 		libxml_clear_errors();
 
 		$xpath = new \DOMXPath( $doc );
-		$nodes = $xpath->query( '//header//* | //nav//* | //body//*' );
+		$xpath->registerNamespace( 'x', 'http://www.w3.org/1999/xhtml' );
+		// Include the html/body/header/nav roots themselves as well as their
+		// descendants: `html.js` and `body.home` must be matchable (OP-12).
+		$nodes = @$xpath->query( '//html | //body | //header | //header//* | //nav | //nav//* | //body//*' );
 		if ( ! $nodes || 0 === $nodes->length ) {
 			return array();
 		}
@@ -542,7 +553,7 @@ final class CriticalGenerator {
 	 * @return array<int,string>
 	 */
 	private function compound_classes( string $rest ): array {
-		if ( 1 !== preg_match_all( '/\.([a-zA-Z0-9_-]+)/', $rest, $m ) ) {
+		if ( 0 === preg_match_all( '/\.([a-zA-Z0-9_-]+)/', $rest, $m ) ) {
 			return array();
 		}
 		return array_values( array_unique( $m[1] ) );
@@ -613,31 +624,62 @@ final class CriticalGenerator {
 	}
 
 	/**
-	 * Serialize kept rules (grouped by media, original order) plus referenced
-	 * @font-face/@keyframes blocks.
+	 * Does any wrapper or the media context mark a rule as print-only?
 	 *
-	 * @param array<int,array{selectors:array<int,string>,declarations:string,media:string}> $rules
+	 * @param array<string,mixed> $rule
+	 * @return bool
+	 */
+	private function rule_is_print_only( array $rule ): bool {
+		if ( $this->is_print_only( (string) ( $rule['media'] ?? '' ) ) ) {
+			return true;
+		}
+		foreach ( (array) ( $rule['wrappers'] ?? array() ) as $wrapper ) {
+			if ( 0 === stripos( ltrim( (string) $wrapper ), '@media' ) ) {
+				$query = trim( substr( ltrim( (string) $wrapper ), 6 ) );
+				if ( $this->is_print_only( $query ) ) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Serialize kept rules preserving original cascade order, wrapping
+	 * consecutive rules with the same condition stack.
+	 *
+	 * @param array<int,array{selectors:array<int,string>,declarations:string,media:string,wrappers?:array<int,string>}> $rules
 	 * @param array<string,string> $font_faces name => css.
 	 * @param array<string,string> $keyframes name => css.
 	 * @return string
 	 */
 	private function serialize( array $rules, array $font_faces, array $keyframes ): string {
-		$groups = array();
-		$order  = array();
+		$blocks  = array();
+		$buffer  = '';
+		$current = null;
 
 		foreach ( $rules as $rule ) {
-			$media = $rule['media'];
-			if ( ! isset( $groups[ $media ] ) ) {
-				$groups[ $media ] = array();
-				$order[]          = $media;
+			$wrappers = array_values( (array) ( $rule['wrappers'] ?? array() ) );
+			if ( $wrappers !== $current ) {
+				if ( is_array( $current ) ) {
+					$blocks[] = array( $current, $buffer );
+				}
+				$current = $wrappers;
+				$buffer  = '';
 			}
-			$groups[ $media ][] = implode( ',', $rule['selectors'] ) . '{' . $rule['declarations'] . '}';
+			$buffer .= implode( ',', $rule['selectors'] ) . '{' . $rule['declarations'] . '}';
+		}
+		if ( is_array( $current ) ) {
+			$blocks[] = array( $current, $buffer );
 		}
 
 		$css = '';
-		foreach ( $order as $media ) {
-			$block = implode( '', $groups[ $media ] );
-			$css  .= '' === $media ? $block : '@media ' . $media . '{' . $block . '}';
+		foreach ( $blocks as $entry ) {
+			$block = $entry[1];
+			foreach ( array_reverse( $entry[0] ) as $wrapper ) {
+				$block = $wrapper . '{' . $block . '}';
+			}
+			$css .= $block;
 		}
 
 		if ( $font_faces || $keyframes ) {

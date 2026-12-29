@@ -96,6 +96,81 @@ class CriticalGeneratorTest extends TestCase {
 		$this->assertSame( array( ':not(.a, .b)' ), $parsed['rules'][0]['selectors'] );
 	}
 
+	public function test_parser_preserves_modern_at_rule_wrappers_and_reports_unknown(): void {
+		$parsed = CssParser::parse(
+			"@layer base{.a{color:red}} "
+			. "@container (min-width:600px){.b{color:blue}} "
+			. "@supports (display:grid){.c{display:grid}} "
+			. "@scope (.card){.d{color:green}} "
+			. "@unknown thing{.x{color:black}}"
+		);
+
+		$this->assertCount( 4, $parsed['rules'] );
+		$this->assertSame( array( '@layer base' ), $parsed['rules'][0]['wrappers'] );
+		$this->assertSame( array( '@container (min-width:600px)' ), $parsed['rules'][1]['wrappers'] );
+		$this->assertSame( array( '@supports (display:grid)' ), $parsed['rules'][2]['wrappers'] );
+		$this->assertSame( array( '@scope (.card)' ), $parsed['rules'][3]['wrappers'] );
+		$this->assertSame( array( '@unknown thing' ), $parsed['unsupported'] );
+	}
+
+	public function test_generator_preserves_cascade_order_and_condition_wrappers(): void {
+		$css = '.hero{color:red}'
+			. '@media (min-width:600px){.hero{color:blue}}'
+			. '.hero{color:green}'
+			. '@supports (display:grid){.hero{display:grid}}'
+			. '@layer base{.hero{margin:0}}';
+		$gen    = new CriticalGenerator();
+		$result = $gen->run(
+			array( 'https://example.com/' ),
+			$this->settings(),
+			function () {
+				return '<html><head><link rel="stylesheet" href="https://example.com/wp-content/themes/t/style.css"></head><body><section class="hero"><h1>Title</h1></section></body></html>';
+			},
+			function () use ( $css ) {
+				return $css;
+			}
+		);
+
+		$this->assertArrayNotHasKey( 'error', $result );
+		$out = $result['css'];
+		$red = strpos( $out, '.hero{color:red}' );
+		$blue = strpos( $out, '@media (min-width:600px){.hero{color:blue}}' );
+		$green = strpos( $out, '.hero{color:green}' );
+		$supports = strpos( $out, '@supports (display:grid){.hero{display:grid}}' );
+		$layer = strpos( $out, '@layer base{.hero{margin:0}}' );
+
+		$this->assertNotFalse( $red );
+		$this->assertNotFalse( $blue );
+		$this->assertNotFalse( $green );
+		$this->assertNotFalse( $supports );
+		$this->assertNotFalse( $layer );
+		$this->assertLessThan( $blue, $red );
+		$this->assertLessThan( $green, $blue );
+		$this->assertLessThan( $supports, $green );
+		$this->assertLessThan( $layer, $supports );
+	}
+
+	public function test_generator_matches_html_body_and_multiple_compound_classes(): void {
+		$css = 'html.js{color:red} body.home{color:blue} .btn.primary{color:green} .btn.missing{color:black}';
+		$gen = new CriticalGenerator();
+		$result = $gen->run(
+			array( 'https://example.com/' ),
+			$this->settings(),
+			function () {
+				return '<html class="js"><head><link rel="stylesheet" href="https://example.com/wp-content/themes/t/style.css"></head><body class="home"><header><button class="btn primary">Go</button></header></body></html>';
+			},
+			function () use ( $css ) {
+				return $css;
+			}
+		);
+
+		$this->assertArrayNotHasKey( 'error', $result );
+		$this->assertStringContainsString( 'html.js{color:red}', $result['css'] );
+		$this->assertStringContainsString( 'body.home{color:blue}', $result['css'] );
+		$this->assertStringContainsString( '.btn.primary{color:green}', $result['css'] );
+		$this->assertStringNotContainsString( '.btn.missing', $result['css'] );
+	}
+
 	// --- CriticalGenerator ---
 
 	public function test_run_keeps_fold_and_drops_below_and_print(): void {

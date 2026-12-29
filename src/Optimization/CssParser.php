@@ -25,36 +25,38 @@ final class CssParser {
 	 * Parse a stylesheet.
 	 *
 	 * @param string $css Raw stylesheet content.
-	 * @return array{rules:array<int,array{selectors:array<int,string>,declarations:string,media:string}>,font_faces:array<int,array{name:string,css:string}>,keyframes:array<int,array{name:string,css:string}>,imports:int}
+	 * @return array{rules:array<int,array{selectors:array<int,string>,declarations:string,media:string,wrappers:array<int,string>}>,font_faces:array<int,array{name:string,css:string}>,keyframes:array<int,array{name:string,css:string}>,imports:int,unsupported:array<int,string>}
 	 */
 	public static function parse( string $css ): array {
 		$css = self::strip_comments( $css );
 
 		$out = array(
-			'rules'      => array(),
-			'font_faces' => array(),
-			'keyframes'  => array(),
-			'imports'    => 0,
+			'rules'       => array(),
+			'font_faces'  => array(),
+			'keyframes'   => array(),
+			'imports'     => 0,
+			'unsupported' => array(),
 		);
 
 		foreach ( self::top_blocks( $css ) as $block ) {
-			self::collect( $block['prelude'], $block['body'], '', $out );
+			self::collect( $block['prelude'], $block['body'], '', array(), $out );
 		}
 
 		return $out;
 	}
 
 	/**
-	 * Collect one top-level block into the result (recursing into @media and
-	 * @supports so nested rules keep their media context).
+	 * Collect one top-level block into the result, preserving the condition
+	 * wrapper stack (media/supports/layer/container/scope).
 	 *
-	 * @param string $prelude Text before the opening brace.
-	 * @param string $body Text between the braces.
-	 * @param string $media Enclosing media query ('' when none).
+	 * @param string              $prelude Text before the opening brace.
+	 * @param string              $body Text between the braces.
+	 * @param string              $media Enclosing media query ('' when none).
+	 * @param array<int,string>   $wrappers Enclosing at-rule preludes, outer→inner.
 	 * @param array<string,mixed> $out Result accumulator (by reference).
 	 * @return void
 	 */
-	private static function collect( string $prelude, string $body, string $media, array &$out ): void {
+	private static function collect( string $prelude, string $body, string $media, array $wrappers, array &$out ): void {
 		$prelude = trim( $prelude );
 		if ( '' === $prelude ) {
 			return;
@@ -64,17 +66,27 @@ final class CssParser {
 
 		if ( 0 === strpos( $lower, '@media' ) ) {
 			$query = trim( substr( $prelude, 6 ) );
+			$next  = $wrappers;
+			$next[] = '@media ' . $query;
 			foreach ( self::top_blocks( $body ) as $inner ) {
-				self::collect( $inner['prelude'], $inner['body'], $query, $out );
+				self::collect( $inner['prelude'], $inner['body'], $query, $next, $out );
 			}
 			return;
 		}
 
-		if ( 0 === strpos( $lower, '@supports' ) ) {
-			// Conditional group: keep the rules with the outer media context
-			// (conservative — the generator cannot evaluate support queries).
+		// Conditional/grouping at-rules preserved as wrappers.
+		if ( 0 === strpos( $lower, '@supports' )
+			|| 0 === strpos( $lower, '@layer' )
+			|| 0 === strpos( $lower, '@container' )
+			|| 0 === strpos( $lower, '@scope' ) ) {
+			if ( '' === trim( $body ) ) {
+				// Statement form (e.g. `@layer a, b;`) has no rules to collect.
+				return;
+			}
+			$next   = $wrappers;
+			$next[] = $prelude;
 			foreach ( self::top_blocks( $body ) as $inner ) {
-				self::collect( $inner['prelude'], $inner['body'], $media, $out );
+				self::collect( $inner['prelude'], $inner['body'], $media, $next, $out );
 			}
 			return;
 		}
@@ -103,8 +115,8 @@ final class CssParser {
 		}
 
 		if ( 0 === strpos( $prelude, '@' ) ) {
-			// Unknown at-rule: skip (conservative callers keep the stylesheet
-			// async, so nothing breaks — the rule is just not inlined).
+			// Unknown at-rule: skip conservatively and surface a warning.
+			$out['unsupported'][] = $prelude;
 			return;
 		}
 
@@ -117,6 +129,7 @@ final class CssParser {
 			'selectors'    => $selectors,
 			'declarations' => trim( $body ),
 			'media'        => $media,
+			'wrappers'     => $wrappers,
 		);
 	}
 
