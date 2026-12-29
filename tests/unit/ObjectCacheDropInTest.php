@@ -482,6 +482,62 @@ namespace CosmicCache\Tests {
 			$this->assertSame( 'redis', $backend->getValue( $cache ) );
 		}
 
+		public function test_wp_cache_get_sets_found_for_missing_false_and_null(): void {
+			$cache = new \CosmicCache_ObjectCache( array( 'backend' => 'array', 'prefix' => 't' ) );
+			$GLOBALS['cosmic_object_cache'] = $cache;
+
+			$found = null;
+			$this->assertFalse( wp_cache_get( 'missing', 'g', false, $found ) );
+			$this->assertFalse( $found );
+
+			$cache->set( 'f', false, 'g' );
+			$found = null;
+			$this->assertFalse( wp_cache_get( 'f', 'g', false, $found ) );
+			$this->assertTrue( $found );
+			$found = false;
+			$this->assertFalse( wp_cache_get( 'f', 'g', false, $found ) );
+			$this->assertTrue( $found );
+
+			$cache->set( 'n', null, 'g' );
+			$found = null;
+			$this->assertNull( wp_cache_get( 'n', 'g', false, $found ) );
+			$this->assertTrue( $found );
+		}
+
+		public function test_get_found_flag_on_redis_for_false_null_and_missing(): void {
+			$redis = new RedisStoreSpy();
+			$cache = $this->redis_cache();
+			$set   = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'redis' );
+			$set->setAccessible( true );
+			$set->setValue( $cache, $redis );
+
+			$cache->set( 'f', false, 'g' );
+			$cache->set( 'n', null, 'g' );
+
+			$found = null;
+			$this->assertFalse( $cache->get( 'f', 'g', false, $found ) );
+			$this->assertTrue( $found );
+
+			$found = null;
+			$this->assertNull( $cache->get( 'n', 'g', false, $found ) );
+			$this->assertTrue( $found );
+
+			$found = true;
+			$this->assertFalse( $cache->get( 'missing', 'g', false, $found ) );
+			$this->assertFalse( $found );
+		}
+
+		public function test_get_multiple_empty_keys_skips_backend(): void {
+			$redis = new RedisSpy();
+			$cache = $this->redis_cache();
+			$set   = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'redis' );
+			$set->setAccessible( true );
+			$set->setValue( $cache, $redis );
+
+			$this->assertSame( array(), $cache->get_multiple( array(), 'g' ) );
+			$this->assertSame( array(), $redis->calls );
+		}
+
 		public function test_set_multiple_returns_per_key_booleans(): void {
 			$cache = new \CosmicCache_ObjectCache( array( 'backend' => 'array', 'prefix' => 't' ) );
 			$result = $cache->set_multiple( array( 'a' => 1, 'b' => 2, 'c' => 3 ), 'g' );

@@ -40,9 +40,13 @@ if ( PHP_VERSION_ID < 70000 ) {
 		function wp_cache_get( $key, $group = '', $force = false, &$found = null ) {
 			global $wp_object_cache;
 			$value = $wp_object_cache->get( $key, $group, $force );
-			if ( null !== $found ) {
-				$found = ( false !== $value );
+			$hit   = false;
+			if ( isset( $wp_object_cache->cache ) && is_array( $wp_object_cache->cache ) ) {
+				$hit = isset( $wp_object_cache->cache[ $group ] )
+					&& is_array( $wp_object_cache->cache[ $group ] )
+					&& array_key_exists( $key, $wp_object_cache->cache[ $group ] );
 			}
+			$found = $hit || ( null !== $value && false !== $value );
 			return $value;
 		}
 		function wp_cache_get_multiple( $keys, $group = '', $force = false ) {
@@ -375,47 +379,39 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 		 * @param string $key
 		 * @param string $group
 		 * @param bool   $force
+		 * @param bool   $found Set to whether the key existed (WP contract).
 		 * @return mixed
 		 */
-		public function get( $key, $group = '', $force = false ) {
-			$id = $this->build_key( $key, $group );
+		public function get( $key, $group = '', $force = false, &$found = null ) {
+			$found = false;
+			$id    = $this->build_key( $key, $group );
 
 			if ( $this->in_non_persistent( $group ) ) {
-				if ( ! isset( $this->cache[ $id ] ) ) {
-					return false;
-				}
-				$entry = $this->cache[ $id ];
-				if ( $entry['expire'] > 0 && time() > $entry['expire'] ) {
-					unset( $this->cache[ $id ] );
-					return false;
-				}
-				return $entry['data'];
+				return $this->local_read( $id, $found );
 			}
 
 			if ( 'redis' === $this->backend ) {
 				try {
 					$value = $this->redis->get( $id );
-					return false === $value ? false : $this->decode( $value );
+					if ( false === $value ) {
+						$found = false;
+						return false;
+					}
+					$found = true;
+					return $this->decode( $value );
 				} catch ( \Throwable $e ) {
 					$this->failover_redis( $e );
 				}
 			}
 
 			if ( 'apcu' === $this->backend ) {
-				$found = false;
-				$value = apcu_fetch( $id, $found );
+				$hit   = false;
+				$value = apcu_fetch( $id, $hit );
+				$found = (bool) $hit;
 				return $found ? $value : false;
 			}
 
-			if ( ! isset( $this->cache[ $id ] ) ) {
-				return false;
-			}
-			$entry = $this->cache[ $id ];
-			if ( $entry['expire'] > 0 && time() > $entry['expire'] ) {
-				unset( $this->cache[ $id ] );
-				return false;
-			}
-			return $entry['data'];
+			return $this->local_read( $id, $found );
 		}
 
 		/**
@@ -426,9 +422,14 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 		 * @return array
 		 */
 		public function get_multiple( $keys, $group = '' ) {
+			$keys = (array) $keys;
+			if ( empty( $keys ) ) {
+				return array();
+			}
+
 			$found = array();
 			$ids   = array();
-			foreach ( (array) $keys as $key ) {
+			foreach ( $keys as $key ) {
 				$ids[ $key ] = $this->build_key( $key, $group );
 			}
 
@@ -472,10 +473,12 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 		 * Read from the in-process cache applying expiry (like get()).
 		 *
 		 * @param string $id
+		 * @param bool   $found Set to whether the entry existed and was fresh.
 		 * @return mixed
 		 */
-		private function local_read( $id ) {
-			if ( ! isset( $this->cache[ $id ] ) ) {
+		private function local_read( $id, &$found = null ) {
+			$found = false;
+			if ( ! array_key_exists( $id, $this->cache ) ) {
 				return false;
 			}
 			$entry = $this->cache[ $id ];
@@ -483,6 +486,7 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 				unset( $this->cache[ $id ] );
 				return false;
 			}
+			$found = true;
 			return $entry['data'];
 		}
 
@@ -1006,11 +1010,9 @@ function wp_cache_set( $key, $data, $group = '', $expire = 0 ) {
 }
 
 function wp_cache_get( $key, $group = '', $force = false, &$found = null ) {
-	$value = cosmic_cache_object_cache()->get( $key, $group, $force );
-	if ( is_null( $found ) ) {
-		return $value;
-	}
-	$found = ( false !== $value );
+	$hit   = false;
+	$value = cosmic_cache_object_cache()->get( $key, $group, $force, $hit );
+	$found = (bool) $hit;
 	return $value;
 }
 
