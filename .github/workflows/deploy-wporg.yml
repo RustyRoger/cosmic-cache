@@ -17,8 +17,25 @@ on:
       - 'v*'
 
 jobs:
+  guard:
+    name: Version coherence guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+
+      - name: Verify tag, versioned files and POT
+        run: bash bin/verify-release.sh "${GITHUB_REF_NAME#v}"
+
   deploy:
     name: SVN deploy
+    needs: [guard]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

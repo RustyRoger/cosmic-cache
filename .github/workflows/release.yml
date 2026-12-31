@@ -18,21 +18,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Check tag matches versioned files
-        run: |
-          TAG="${GITHUB_REF_NAME#v}"
-          echo "Tag version: $TAG"
-          fail() { echo "::error::$1"; exit 1; }
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
 
-          HEADER=$(grep -oP '^\s*\*\s*Version:\s*\K[0-9]+\.[0-9]+\.[0-9]+' cosmic-cache.php | head -1)
-          [ "$HEADER" = "$TAG" ] || fail "cosmic-cache.php header is $HEADER, tag is v$TAG"
-
-          STABLE=$(grep -oP '^Stable tag:\s*\K[0-9]+\.[0-9]+\.[0-9]+' readme.txt | head -1)
-          [ "$STABLE" = "$TAG" ] || fail "readme.txt Stable tag is $STABLE, tag is v$TAG"
-
-          grep -q "^## \[$TAG\]" CHANGELOG.md || fail "CHANGELOG.md has no [$TAG] section"
-
-          echo "All version checks passed."
+      - name: Verify tag, versioned files and POT
+        run: bash bin/verify-release.sh "${GITHUB_REF_NAME#v}"
 
   release:
     name: Build zip + GitHub Release
@@ -50,6 +43,11 @@ jobs:
 
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist
+
+      - name: Static analysis and coding standards
+        run: |
+          vendor/bin/phpstan analyse --no-progress --memory-limit=2G
+          vendor/bin/phpcs
 
       - name: Build cosmic-cache.zip
         run: bash bin/build.sh

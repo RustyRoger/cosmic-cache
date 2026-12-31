@@ -58,4 +58,38 @@ class PackagingTest extends TestCase {
 			'bin/build.sh must package dropins/ (templates compiled on activation).'
 		);
 	}
+
+	public function test_release_version_artifact_guard_passes(): void {
+		$root = dirname( __DIR__, 2 );
+		$main = (string) file_get_contents( $root . '/cosmic-cache.php' );
+		$this->assertSame(
+			1,
+			preg_match( '/^\s*\*\s*Version:\s*([0-9]+\.[0-9]+\.[0-9]+[^\s]*)/m', $main, $m )
+		);
+		$version = $m[1];
+
+		exec(
+			'bash ' . escapeshellarg( $root . '/bin/verify-release.sh' ) . ' ' . escapeshellarg( $version ) . ' 2>&1',
+			$out,
+			$status
+		);
+		$this->assertSame( 0, (int) $status, implode( "\n", (array) $out ) );
+	}
+
+	public function test_release_and_deploy_workflows_are_guarded(): void {
+		$root    = dirname( __DIR__, 2 );
+		$release = (string) file_get_contents( $root . '/.github/workflows/release.yml' );
+		$deploy  = (string) file_get_contents( $root . '/.github/workflows/deploy-wporg.yml' );
+		$assets  = (string) file_get_contents( $root . '/.github/workflows/wporg-assets.yml' );
+
+		$this->assertStringContainsString( 'bin/verify-release.sh', $release );
+		$this->assertStringContainsString( 'vendor/bin/phpstan', $release );
+		$this->assertStringContainsString( 'vendor/bin/phpcs', $release );
+		$this->assertMatchesRegularExpression( '/needs:\s*\[\s*guard\s*\]/', $release );
+		$this->assertStringContainsString( 'bin/verify-release.sh', $deploy );
+		$this->assertMatchesRegularExpression( '/needs:\s*\[\s*guard\s*\]/', $deploy );
+		$this->assertStringContainsString( 'git diff --name-only', $assets );
+		$this->assertStringContainsString( 'needs: [check]', $assets );
+		$this->assertStringContainsString( "needs.check.outputs.deploy == 'true'", $assets );
+	}
 }
