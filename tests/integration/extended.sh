@@ -86,10 +86,14 @@ W post delete "$BT_PID" --force >/dev/null 2>&1 || true
 
 echo "== 4. Unpublish transition purges the post =="
 UP_PID=$(W post create --post_type=page --post_status=publish --post_title="Unpublish Test" --porcelain)
-up_key="http://localhost/?page_id=$UP_PID"
-up_hash=$(W eval "echo sha1('$up_key');")
-up_file="/var/www/html/wp-content/cache/cosmic/http/localhost/$up_hash.html"
-curl -s -o /dev/null "http://localhost:18080/?page_id=$UP_PID"
+# Host directory keeps an explicit port (PC-20), e.g. localhost_18080.
+site_parts=$(W eval '$u = home_url("/"); $p = parse_url($u); echo strtolower($p["scheme"]) . ":" . CosmicCache\Cache\Vary::sanitizeHost($p["host"] . (isset($p["port"]) ? ":" . $p["port"] : ""));' | tr -d '\r')
+site_scheme="${site_parts%%:*}"
+site_host="${site_parts#*:}"
+up_key="$site_scheme://$site_host/?page_id=$UP_PID"
+up_hash=$(W eval "echo sha1('$up_key');" | tr -d '\r')
+up_file="/var/www/html/wp-content/cache/cosmic/$site_scheme/$site_host/$up_hash.html"
+curl -s -o /dev/null "$URL/?page_id=$UP_PID"
 PE "test -f $up_file && echo 'unpublish: post cached' || { echo 'unpublish: not cached (BAD)'; exit 1; }"
 W post update "$UP_PID" --post_status=draft >/dev/null
 PE "test ! -f $up_file && echo 'unpublish: purged OK' || { echo 'unpublish: NOT purged (BAD)'; exit 1; }"
