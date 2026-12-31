@@ -61,6 +61,13 @@ final class Preloader {
 	private $max_urls;
 
 	/**
+	 * Open handle for the advisory preload lock file.
+	 *
+	 * @var resource|null
+	 */
+	private $lock_handle = null;
+
+	/**
 	 * @param array<string,mixed> $settings
 	 */
 	public function __construct( array $settings ) {
@@ -137,13 +144,38 @@ final class Preloader {
 	}
 
 	/**
-	 * Try to acquire the overlap lock (E4). The transient TTL doubles as the
-	 * stale-lock timeout: a crashed run releases itself automatically.
+	 * Try to acquire the overlap lock (E4). Uses an exclusive, non-blocking
+	 * flock() on a lock file in the cache root, so acquisition is atomic and
+	 * a crashed process releases the lock automatically (PC-16). Falls back to
+	 * a timestamped transient only when the cache directory is unwritable.
 	 *
 	 * @return bool
 	 */
 	private function acquire_lock(): bool {
-		if ( false !== get_transient( self::LOCK_KEY ) ) {
+		$root = Vary::cacheRoot();
+		if ( '' !== $root && Vary::cacheRootIsSafe() ) {
+			if ( ! is_dir( $root ) ) {
+				@mkdir( $root, 0755, true );
+			}
+			if ( is_dir( $root ) ) {
+				$fp = @fopen( $root . '/.preload.lock', 'c+' );
+				if ( false !== $fp ) {
+					if ( ! flock( $fp, LOCK_EX | LOCK_NB ) ) {
+						fclose( $fp );
+						return false;
+					}
+					ftruncate( $fp, 0 );
+					fwrite( $fp, (string) time() );
+					fflush( $fp );
+					$this->lock_handle = $fp;
+					return true;
+				}
+			}
+		}
+
+		// Fallback when the cache directory is not writable.
+		$existing = get_transient( self::LOCK_KEY );
+		if ( false !== $existing && ( time() - (int) $existing ) < self::LOCK_TTL ) {
 			return false;
 		}
 		set_transient( self::LOCK_KEY, time(), self::LOCK_TTL );
@@ -156,6 +188,12 @@ final class Preloader {
 	 * @return void
 	 */
 	private function release_lock(): void {
+		if ( is_resource( $this->lock_handle ) ) {
+			flock( $this->lock_handle, LOCK_UN );
+			fclose( $this->lock_handle );
+			$this->lock_handle = null;
+			return;
+		}
 		if ( function_exists( 'delete_transient' ) ) {
 			delete_transient( self::LOCK_KEY );
 		}
@@ -186,7 +224,18 @@ final class Preloader {
 			delete_transient( self::QUEUE_KEY );
 			return;
 		}
-		set_transient( self::QUEUE_KEY, array_values( array_unique( $queue ) ), self::QUEUE_TTL );
+		set_transient( self::QUEUE_KEY, array_values( array_unique( $queue ) ), $this->queue_ttl() );
+	}
+
+	/**
+	 * Queue transient TTL: long enough to survive a full preload interval
+	 * even when the site interval is longer than 12h (PC-16).
+	 *
+	 * @return int Seconds.
+	 */
+	private function queue_ttl(): int {
+		$interval = max( 60, (int) ( $this->settings['preload_interval'] ?? 86400 ) );
+		return max( self::QUEUE_TTL, min( 7 * 86400, $interval * 2 ) );
 	}
 
 	/**
@@ -260,8 +309,10 @@ final class Preloader {
 			return;
 		}
 		$interval = max( 60, (int) ( $this->settings['preload_interval'] ?? 3600 ) );
-		if ( ! wp_next_scheduled( 'cosmic_cache_preload' ) ) {
-			wp_schedule_single_event( time() + min( 600, $interval ), 'cosmic_cache_preload' );
+		// A dedicated single-event hook, so the recurring preload event never
+		// masks a pending queue drain (PC-16).
+		if ( ! wp_next_scheduled( 'cosmic_cache_preload_drain' ) ) {
+			wp_schedule_single_event( time() + min( 600, $interval ), 'cosmic_cache_preload_drain' );
 		}
 	}
 
@@ -353,17 +404,27 @@ final class Preloader {
 
 	/**
 	 * Parse URLs from a sitemap document (supports sitemap index nesting).
+	 * Breadth-first with a per-entry depth so every child of an index is
+	 * explored up to the documented nesting limit (PC-14).
 	 *
 	 * @param string $url
 	 * @return array<int,string>
 	 */
 	private function urls_from_sitemap( string $url ): array {
-		$found = array();
-		$depth = 0;
+		$found     = array();
+		$visited   = array();
+		$documents = 0;
+		$max_depth = 3;
+		$max_docs  = max( 1, (int) ( function_exists( 'apply_filters' ) ? apply_filters( 'cosmic_cache_preload_sitemap_max_documents', 200 ) : 200 ) );
+		$queue     = array( array( $url, 0 ) );
 
-		$queue = array( $url );
-		while ( $queue && $depth < 3 && count( $found ) < $this->max_urls ) {
-			$current = array_shift( $queue );
+		while ( $queue && count( $found ) < $this->max_urls && $documents < $max_docs ) {
+			list( $current, $depth ) = array_shift( $queue );
+			$key = strtolower( trim( $current ) );
+			if ( isset( $visited[ $key ] ) ) {
+				continue;
+			}
+			$visited[ $key ] = true;
 
 			// SSRF guard: only crawl the site's own origin (sitemap, nested
 			// sitemap-index <loc>, and every discovered page).
@@ -371,54 +432,95 @@ final class Preloader {
 				continue;
 			}
 
-			$xml = $this->fetch( $current );
-
+			$xml = $this->fetch_document( $current );
 			if ( ! $xml ) {
 				continue;
 			}
+			++$documents;
 
-			if ( preg_match_all( '#<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+?)\s*(?:\]\]>)?\s*</loc>#i', $xml, $m ) ) {
+			// Transparently handle gzipped sitemap documents.
+			if ( 0 === strncmp( (string) $xml, "\x1f\x8b", 2 ) && function_exists( 'gzdecode' ) ) {
+				$decoded = @gzdecode( (string) $xml );
+				if ( false === $decoded ) {
+					continue;
+				}
+				$xml = $decoded;
+			}
+
+			if ( preg_match_all( '#<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+?)\s*(?:\]\]>)?\s*</loc>#i', (string) $xml, $m ) ) {
 				foreach ( $m[1] as $loc ) {
 					$loc = html_entity_decode( trim( $loc ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 					if ( strpos( $loc, '<?xml' ) !== false ) {
 						continue;
 					}
-					if ( 0 === strpos( $loc, 'http' ) && $this->same_host( $loc, home_url( '/' ) ) ) {
-						if ( preg_match( '/\.xml$/i', $loc ) && $depth < 2 ) {
-							$queue[] = $loc;
-						} else {
-							$found[] = $loc;
+					if ( 0 !== stripos( $loc, 'http' ) || ! $this->same_host( $loc, home_url( '/' ) ) ) {
+						continue;
+					}
+
+					$loc_path = (string) parse_url( $loc, PHP_URL_PATH );
+					if ( 1 === preg_match( '/\.xml(?:\.gz)?$/i', $loc_path ) ) {
+						if ( $depth < $max_depth ) {
+							$queue[] = array( $loc, $depth + 1 );
 						}
+					} else {
+						$found[] = $loc;
 					}
 					if ( count( $found ) >= $this->max_urls ) {
-						break 2;
+						break;
 					}
 				}
 			}
-			++$depth;
 		}
 
-		return $found;
+		return array_values( array_unique( $found ) );
 	}
 
 	/**
-	 * Bounded fallback crawl: homepage + linked URLs, max depth 2.
+	 * Bounded fallback crawl: homepage + linked URLs, max depth 2 (PC-28).
+	 * Always fetches the homepage even when it is already fresh, deduplicates
+	 * visited URLs and respects url eligibility, robots.txt and max_urls.
 	 *
 	 * @return array<int,string>
 	 */
 	private function fallback_crawl(): array {
-		$home  = home_url( '/' );
-		$found = array( $home );
-		$html  = $this->fetch( $home );
+		$home     = home_url( '/' );
+		$found    = array( $home );
+		$seen     = array( strtolower( $home ) => true );
+		$queue    = array( array( $home, 0 ) );
+		$fetched  = 0;
+		$max_docs = max( 1, (int) ( function_exists( 'apply_filters' ) ? apply_filters( 'cosmic_cache_preload_fallback_max_documents', 20 ) : 20 ) );
 
-		if ( $html && preg_match_all( '#href=["\']([^"\']+)["\']#i', $html, $m ) ) {
-			foreach ( $m[1] as $href ) {
-				if ( count( $found ) >= $this->max_urls ) {
-					break;
-				}
-				$absolute = $this->absolutize( $href, $home );
-				if ( $absolute && $this->same_host( $absolute, $home ) ) {
-					$found[] = $absolute;
+		while ( $queue && count( $found ) < $this->max_urls && $fetched < $max_docs ) {
+			list( $current, $depth ) = array_shift( $queue );
+			if ( $depth >= 2 ) {
+				continue;
+			}
+
+			$html = $this->fetch_document( $current );
+			++$fetched;
+			if ( ! $html ) {
+				continue;
+			}
+
+			if ( preg_match_all( '#href=["\']([^"\']+)["\']#i', (string) $html, $m ) ) {
+				foreach ( $m[1] as $href ) {
+					if ( count( $found ) >= $this->max_urls ) {
+						break;
+					}
+					$absolute = $this->absolutize( $href, $current );
+					if ( ! $absolute || ! $this->same_host( $absolute, $home ) ) {
+						continue;
+					}
+					$key = strtolower( $absolute );
+					if ( isset( $seen[ $key ] ) ) {
+						continue;
+					}
+					$seen[ $key ] = true;
+					$found[]      = $absolute;
+
+					if ( $depth + 1 < 2 ) {
+						$queue[] = array( $absolute, $depth + 1 );
+					}
 				}
 			}
 		}
@@ -436,12 +538,27 @@ final class Preloader {
 		if ( ! $this->url_eligible( $url ) ) {
 			return false;
 		}
-		if ( ! $this->robots_allowed( $url ) ) {
-			return false;
-		}
 
 		// Skip if already fresh in cache.
 		if ( $this->is_fresh( $url ) ) {
+			return false;
+		}
+
+		return $this->fetch_document( $url );
+	}
+
+	/**
+	 * Fetch a URL document regardless of cache freshness (used for sitemap
+	 * discovery and the fallback crawl).
+	 *
+	 * @param string $url
+	 * @return string|false Body.
+	 */
+	private function fetch_document( string $url ) {
+		if ( ! $this->url_eligible( $url ) ) {
+			return false;
+		}
+		if ( ! $this->robots_allowed( $url ) ) {
 			return false;
 		}
 
@@ -548,10 +665,10 @@ final class Preloader {
 		$best_disallow = '';
 		foreach ( (array) $group['disallow'] as $rule ) {
 			$rule = trim( (string) $rule );
-			if ( '' === $rule ) {
+			if ( '' === $rule || ! $this->robots_rule_matches( $rule, $path ) ) {
 				continue;
 			}
-			if ( 0 === strpos( $path, $rule ) && strlen( $rule ) > strlen( $best_disallow ) ) {
+			if ( strlen( $rule ) > strlen( $best_disallow ) ) {
 				$best_disallow = $rule;
 			}
 		}
@@ -559,10 +676,10 @@ final class Preloader {
 		$best_allow = '';
 		foreach ( (array) $group['allow'] as $rule ) {
 			$rule = trim( (string) $rule );
-			if ( '' === $rule ) {
+			if ( '' === $rule || ! $this->robots_rule_matches( $rule, $path ) ) {
 				continue;
 			}
-			if ( 0 === strpos( $path, $rule ) && strlen( $rule ) > strlen( $best_allow ) ) {
+			if ( strlen( $rule ) > strlen( $best_allow ) ) {
 				$best_allow = $rule;
 			}
 		}
@@ -602,45 +719,116 @@ final class Preloader {
 	}
 
 	/**
-	 * Select the robots group that applies to our UA: the longest group name
-	 * that is a case-insensitive prefix of our user agent wins, else `*`.
+	 * Select the robots group that applies to our UA: the longest matching
+	 * specific group wins; an empty specific group falls back to `*` (PC-15).
 	 *
-	 * @param array<string,array<string,array>> $groups
+	 * @param array<int,array<string,mixed>> $groups
 	 * @return array<string,array>|null
 	 */
 	private function robots_group_for_agent( array $groups ): ?array {
-		$wildcard = isset( $groups['*'] ) ? $groups['*'] : null;
-
+		$wildcard = null;
 		$specific = null;
 		$best     = '';
-		foreach ( $groups as $agent => $group ) {
-			$agent = trim( (string) $agent );
-			if ( '*' === $agent || '' === $agent ) {
-				continue;
+
+		foreach ( $groups as $group ) {
+			$agents = isset( $group['agents'] ) && is_array( $group['agents'] ) ? $group['agents'] : array();
+			foreach ( $agents as $agent ) {
+				$agent = trim( (string) $agent );
+				if ( '' === $agent ) {
+					continue;
+				}
+				if ( '*' === $agent ) {
+					if ( null === $wildcard ) {
+						$wildcard = $group;
+					}
+					continue;
+				}
+				if ( 0 === stripos( self::USER_AGENT, $agent ) && strlen( $agent ) > strlen( $best ) ) {
+					$specific = $group;
+					$best     = $agent;
+				}
 			}
-			if ( 0 === stripos( self::USER_AGENT, $agent ) && strlen( $agent ) > strlen( $best ) ) {
-				$specific = $group;
-				$best     = $agent;
-			}
+		}
+
+		if ( null !== $specific && ! $this->robots_group_has_rules( $specific ) ) {
+			// An empty specific group must not shadow the wildcard group.
+			return $wildcard;
 		}
 
 		return $specific ?? $wildcard;
 	}
 
 	/**
+	 * Does a group contain at least one non-empty rule?
+	 *
+	 * @param array<string,mixed> $group
+	 * @return bool
+	 */
+	private function robots_group_has_rules( array $group ): bool {
+		foreach ( array( 'allow', 'disallow' ) as $key ) {
+			foreach ( (array) ( $group[ $key ] ?? array() ) as $rule ) {
+				if ( '' !== trim( (string) $rule ) ) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Match a robots path rule supporting `*` wildcards and a trailing `$`
+	 * end anchor, applied as a prefix match otherwise (PC-15).
+	 *
+	 * @param string $rule
+	 * @param string $path
+	 * @return bool
+	 */
+	private function robots_rule_matches( string $rule, string $path ): bool {
+		if ( '' === $rule ) {
+			return false;
+		}
+		if ( 0 === strpos( $rule, '/' ) && false === strpos( $rule, '*' ) && '$' !== substr( $rule, -1 ) ) {
+			return 0 === strpos( $path, $rule );
+		}
+
+		$anchored_end = '$' === substr( $rule, -1 );
+		if ( $anchored_end ) {
+			$rule = substr( $rule, 0, -1 );
+		}
+		$parts   = explode( '*', $rule );
+		$pattern = '';
+		foreach ( $parts as $i => $part ) {
+			if ( $i > 0 ) {
+				$pattern .= '.*';
+			}
+			$pattern .= preg_quote( $part, '#' );
+		}
+		return 1 === preg_match( '#^' . $pattern . ( $anchored_end ? '$' : '' ) . '#', $path );
+	}
+
+	/**
 	 * Parse a robots.txt document into groups of allow/disallow rules.
+	 * Consecutive User-agent lines before the first rule share one group;
+	 * a User-agent after rules starts a new group (PC-15).
 	 *
 	 * @param string $body
-	 * @return array<string,array<string,array>>
+	 * @return array<int,array<string,mixed>>
 	 */
 	private function parse_robots( string $body ): array {
-		$groups  = array();
-		$current = null;
+		$groups     = array();
+		$current    = null;
+		$rules_seen = false;
 
 		foreach ( preg_split( '/\R/', $body ) ?: array() as $raw ) {
 			$line = trim( $raw );
 			if ( '' === $line || 0 === strpos( $line, '#' ) ) {
 				continue;
+			}
+
+			// Strip inline comments.
+			$hash = strpos( $line, '#' );
+			if ( false !== $hash ) {
+				$line = trim( substr( $line, 0, $hash ) );
 			}
 
 			$colon = strpos( $line, ':' );
@@ -652,20 +840,26 @@ final class Preloader {
 			$value = trim( substr( $line, $colon + 1 ) );
 
 			if ( 'user-agent' === $field ) {
-				$current = $value;
-				if ( '' !== $current && ! isset( $groups[ $current ] ) ) {
-					$groups[ $current ] = array( 'allow' => array(), 'disallow' => array() );
+				if ( null === $current || $rules_seen ) {
+					$groups[]   = array( 'agents' => array(), 'allow' => array(), 'disallow' => array() );
+					$current    = count( $groups ) - 1;
+					$rules_seen = false;
+				}
+				if ( '' !== $value ) {
+					$groups[ $current ]['agents'][] = $value;
 				}
 				continue;
 			}
 
-			if ( null === $current || '' === $current ) {
+			if ( null === $current ) {
 				continue;
 			}
 
 			if ( 'disallow' === $field ) {
+				$rules_seen                         = true;
 				$groups[ $current ]['disallow'][] = $value;
 			} elseif ( 'allow' === $field ) {
+				$rules_seen                      = true;
 				$groups[ $current ]['allow'][] = $value;
 			}
 		}

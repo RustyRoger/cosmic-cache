@@ -92,21 +92,182 @@ namespace CosmicCache\Tests {
 			$this->assertStringContainsString( '__LEFT1__10', $output );
 			$this->assertStringContainsString( '__R2__[10,0]', $output );
 			$this->assertStringContainsString( '__LEFT2__0', $output );
-			$this->assertStringContainsString( '__SCHED__cosmic_cache_preload', $output );
+			$this->assertStringContainsString( '__SCHED__cosmic_cache_preload_drain', $output );
 		}
 
 		public function test_run_respects_overlap_lock(): void {
 			$settings = $this->settings();
 			$pre      = new Preloader( $settings );
+			$root     = \CosmicCache\Cache\Vary::cacheRoot();
+			@mkdir( $root, 0755, true );
+			$lock = $root . '/.preload.lock';
+			$fp   = fopen( $lock, 'c+' );
 
-			// A lease already held by a concurrent run → refuse to run.
-			$GLOBALS['cosmic_test_transients']['cosmic_cache_preload_lock'] = time() - 30;
+			// Another run holds the atomic flock → refuse to run.
+			$this->assertIsResource( $fp );
+			flock( $fp, LOCK_EX );
 			$this->assertSame( array( 0, 0 ), $pre->run() );
-			unset( $GLOBALS['cosmic_test_transients']['cosmic_cache_preload_lock'] );
+			flock( $fp, LOCK_UN );
+			fclose( $fp );
 
-			// A stale lease (older than the 300s timeout) is ignored.
-			$GLOBALS['cosmic_test_transients']['cosmic_cache_preload_lock'] = time() - 3600;
-			$this->assertSame( array( 0, 0 ), $pre->run() );
+			// The lock is released at the end of a run (no stale lock).
+			$pre->run();
+			$probe = fopen( $lock, 'c+' );
+			$this->assertTrue( flock( $probe, LOCK_EX | LOCK_NB ) );
+			flock( $probe, LOCK_UN );
+			fclose( $probe );
+		}
+
+		public function test_ineligible_queue_urls_are_dropped_and_queue_does_not_stall(): void {
+			$code = $this->child_helpers() .
+				'function wp_remote_get($url, $args = array()) { $GLOBALS["http"][(string)$url] = 1; return new WP_Error("http"); }' .
+				'function wp_schedule_single_event($t, $h) { $GLOBALS["sched"][] = $h; }' .
+				'function wp_next_scheduled($h) { return false; }' .
+				'$settings = ' . var_export( $this->settings(), true ) . ';' .
+				'$settings["exclude_urls"] = array("/private*");' .
+				'set_transient("cosmic_cache_preload_queue", array("https://example.com/private/x/", "https://example.com/page/"), 43200);' .
+				'set_transient("cosmic_cache_preload_done", array(), 604800);' .
+				'$p = new ' . Preloader::class . '( $settings );' .
+				'$p->run();' .
+				'$q = get_transient("cosmic_cache_preload_queue");' .
+				'$d = get_transient("cosmic_cache_preload_done");' .
+				'echo "__QUEUE__" . json_encode($q) . "__DONE__" . json_encode($d) . "__HTTP__" . json_encode(array_keys($GLOBALS["http"]));';
+
+			exec( escapeshellarg( PHP_BINARY ) . ' -r ' . escapeshellarg( $code ) . ' 2>&1', $out, $status );
+			$output = implode( "\n", (array) $out );
+			$this->assertSame( 0, (int) $status );
+			$this->assertStringContainsString( '__QUEUE__false', $output );
+			$done_json = substr( $output, strpos( $output, '__DONE__' ) + 8 );
+			$done_json = substr( $done_json, 0, strpos( $done_json, '__HTTP__' ) );
+			$done      = json_decode( $done_json, true );
+			$this->assertContains( 'https://example.com/private/x/', $done );
+			$this->assertContains( 'https://example.com/page/', $done );
+		}
+
+		public function test_sitemap_index_explores_every_child_sitemap(): void {
+			$code = $this->child_helpers() .
+				'$GLOBALS["docs"] = array(' .
+				'  "https://example.com/sitemap.xml" => "<sitemapindex>" . implode("", array_map(fn($i) => "<sitemap><loc>https://example.com/sitemap-" . $i . ".xml</loc></sitemap>", range(1, 5))) . "</sitemapindex>",' .
+				');' .
+				'for ($i = 1; $i <= 5; $i++) { $GLOBALS["docs"]["https://example.com/sitemap-" . $i . ".xml"] = "<urlset><url><loc>https://example.com/p-" . $i . "/</loc></url></urlset>"; }' .
+				'function wp_remote_get($url, $args = array()) {' .
+				'  if (strpos($url, "robots.txt") !== false) { return (object) array("body" => ""); }' .
+				'  $u = (string) $url;' .
+				'  return (object) array("body" => $GLOBALS["docs"][$u] ?? "");' .
+				'}' .
+				'$settings = ' . var_export( $this->settings(), true ) . ';' .
+				'$p = new ' . Preloader::class . '( $settings );' .
+				'$m = new ReflectionMethod(' . var_export( Preloader::class, true ) . ', "urls_from_sitemap");' .
+				'$m->setAccessible(true);' .
+				'$r = $m->invoke($p, "https://example.com/sitemap.xml");' .
+				'sort($r);' .
+				'echo "__URLS__" . json_encode($r);';
+
+			exec( escapeshellarg( PHP_BINARY ) . ' -r ' . escapeshellarg( $code ) . ' 2>&1', $out, $status );
+			$output = implode( "\n", (array) $out );
+			$this->assertSame( 0, (int) $status );
+			$urls = json_decode( substr( $output, strpos( $output, '__URLS__' ) + 8 ), true );
+			$this->assertIsArray( $urls );
+			$this->assertCount( 5, $urls );
+			$this->assertContains( 'https://example.com/p-5/', $urls );
+		}
+
+		public function test_robots_multi_agent_groups_empty_specific_and_wildcards(): void {
+			$code = $this->child_helpers() .
+				'$GLOBALS["robots_body"] = "User-agent: OtherBot\nUser-agent: Cosmic Cache Preloader\nDisallow: /admin/*\nAllow: /admin/public$\n\nUser-agent: Cosmic Cache Preloader\nUser-agent: *\nDisallow: /\n\nUser-agent: *\nDisallow: /*.pdf$\n";' .
+				'function wp_remote_get($url, $args = array()) {' .
+				'  if (strpos($url, "robots.txt") !== false) { return (object) array("body" => $GLOBALS["robots_body"]); }' .
+				'  return new WP_Error("http");' .
+				'}' .
+				'$settings = ' . var_export( $this->settings(), true ) . ';' .
+				'$p = new ' . Preloader::class . '( $settings );' .
+				'$m = new ReflectionMethod(' . var_export( Preloader::class, true ) . ', "robots_allowed");' .
+				'$m->setAccessible(true);' .
+				// The first specific group has rules; wildcard group with "/" is ignored.
+				'$admin = $m->invoke($p, "https://example.com/admin/secret/");' .
+				'$public = $m->invoke($p, "https://example.com/admin/public");' .
+				'$home = $m->invoke($p, "https://example.com/");' .
+				'echo "__ADMIN__" . ($admin ? "yes" : "no") . "__PUBLIC__" . ($public ? "yes" : "no") . "__HOME__" . ($home ? "yes" : "no");';
+
+			exec( escapeshellarg( PHP_BINARY ) . ' -r ' . escapeshellarg( $code ) . ' 2>&1', $out, $status );
+			$output = implode( "\n", (array) $out );
+			$this->assertSame( 0, (int) $status );
+			$this->assertStringContainsString( '__ADMIN__no', $output );
+			$this->assertStringContainsString( '__PUBLIC__yes', $output );
+			$this->assertStringContainsString( '__HOME__yes', $output );
+
+			// Empty specific group must fall back to the wildcard group.
+			$code2 = $this->child_helpers() .
+				'$GLOBALS["robots_body"] = "User-agent: Cosmic Cache Preloader\n\nUser-agent: *\nDisallow: /\n";' .
+				'function wp_remote_get($url, $args = array()) {' .
+				'  if (strpos($url, "robots.txt") !== false) { return (object) array("body" => $GLOBALS["robots_body"]); }' .
+				'  return new WP_Error("http");' .
+				'}' .
+				'$settings = ' . var_export( $this->settings(), true ) . ';' .
+				'$p = new ' . Preloader::class . '( $settings );' .
+				'$m = new ReflectionMethod(' . var_export( Preloader::class, true ) . ', "robots_allowed");' .
+				'$m->setAccessible(true);' .
+				'$allowed = $m->invoke($p, "https://example.com/page/");' .
+				'echo "__ALLOWED__" . ($allowed ? "yes" : "no");';
+
+			exec( escapeshellarg( PHP_BINARY ) . ' -r ' . escapeshellarg( $code2 ) . ' 2>&1', $out2, $status2 );
+			$output2 = implode( "\n", (array) $out2 );
+			$this->assertSame( 0, (int) $status2 );
+			$this->assertStringContainsString( '__ALLOWED__no', $output2 );
+
+			// Wildcard rule blocks .pdf URLs.
+			$code3 = $this->child_helpers() .
+				'$GLOBALS["robots_body"] = "User-agent: *\nDisallow: /*.pdf$\n";' .
+				'function wp_remote_get($url, $args = array()) {' .
+				'  if (strpos($url, "robots.txt") !== false) { return (object) array("body" => $GLOBALS["robots_body"]); }' .
+				'  return new WP_Error("http");' .
+				'}' .
+				'$settings = ' . var_export( $this->settings(), true ) . ';' .
+				'$p = new ' . Preloader::class . '( $settings );' .
+				'$m = new ReflectionMethod(' . var_export( Preloader::class, true ) . ', "robots_allowed");' .
+				'$m->setAccessible(true);' .
+				'$pdf = $m->invoke($p, "https://example.com/file.pdf");' .
+				'$page = $m->invoke($p, "https://example.com/file.pdf.html");' .
+				'echo "__PDF__" . ($pdf ? "yes" : "no") . "__PAGE__" . ($page ? "yes" : "no");';
+
+			exec( escapeshellarg( PHP_BINARY ) . ' -r ' . escapeshellarg( $code3 ) . ' 2>&1', $out3, $status3 );
+			$output3 = implode( "\n", (array) $out3 );
+			$this->assertSame( 0, (int) $status3 );
+			$this->assertStringContainsString( '__PDF__no', $output3 );
+			$this->assertStringContainsString( '__PAGE__yes', $output3 );
+		}
+
+		public function test_fallback_crawl_follows_links_even_if_homepage_is_fresh(): void {
+			$code = $this->child_helpers() .
+				'$GLOBALS["pages"] = array(' .
+				'  "https://example.com/" => "<a href=\\"/level1/\\">L1</a><a href=\\"https://example.com/level1/\\">dup</a>",' .
+				'  "https://example.com/level1/" => "<a href=\\"/level2/\\">L2</a><a href=\\"/\\">home</a>",' .
+				');' .
+				'function wp_remote_get($url, $args = array()) {' .
+				'  $u = (string) $url;' .
+				'  if (strpos($u, "robots.txt") !== false) { return (object) array("body" => ""); }' .
+				'  return (object) array("body" => $GLOBALS["pages"][$u] ?? "<html></html>");' .
+				'}' .
+				'$settings = ' . var_export( $this->settings(), true ) . ';' .
+				// Homepage already fresh on disk.
+				'$env = array("scheme" => "https", "host" => "example.com", "path" => "/", "method" => "GET", "ua" => "", "query" => array(), "cookies" => array());' .
+				'$f = \CosmicCache\Cache\Vary::resolveFile($settings, $env, 0);' .
+				'@mkdir(dirname($f), 0777, true); file_put_contents($f, "<html>cached</html>");' .
+				'$p = new ' . Preloader::class . '( $settings );' .
+				'$m = new ReflectionMethod(' . var_export( Preloader::class, true ) . ', "fallback_crawl");' .
+				'$m->setAccessible(true);' .
+				'$r = $m->invoke($p);' .
+				'echo "__CRAWL__" . json_encode($r);';
+
+			exec( escapeshellarg( PHP_BINARY ) . ' -r ' . escapeshellarg( $code ) . ' 2>&1', $out, $status );
+			$output = implode( "\n", (array) $out );
+			$this->assertSame( 0, (int) $status );
+			$crawl = json_decode( substr( $output, strpos( $output, '__CRAWL__' ) + 9 ), true );
+			$this->assertIsArray( $crawl );
+			$this->assertContains( 'https://example.com/', $crawl );
+			$this->assertContains( 'https://example.com/level1/', $crawl );
+			$this->assertContains( 'https://example.com/level2/', $crawl );
+			$this->assertSame( 3, count( $crawl ) );
 		}
 
 		public function test_url_eligible_applies_exclude_urls_and_bypass_agents(): void {

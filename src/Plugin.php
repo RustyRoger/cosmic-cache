@@ -200,6 +200,9 @@ final class Plugin {
 		if ( wp_next_scheduled( 'cosmic_cache_preload' ) ) {
 			wp_clear_scheduled_hook( 'cosmic_cache_preload' );
 		}
+		if ( wp_next_scheduled( 'cosmic_cache_preload_drain' ) ) {
+			wp_clear_scheduled_hook( 'cosmic_cache_preload_drain' );
+		}
 
 		// Remove only our own cache files.
 		$dir = Config::cacheDir();
@@ -244,6 +247,7 @@ final class Plugin {
 		// Cron: TTL cleanup + preloader.
 		add_action( 'cosmic_cache_cleanup', array( $this, 'run_cleanup' ) );
 		add_action( 'cosmic_cache_preload', array( $this, 'run_preload' ) );
+		add_action( 'cosmic_cache_preload_drain', array( $this, 'run_preload' ) );
 		$this->schedule_cron();
 
 		$this->register_optimization();
@@ -423,8 +427,13 @@ final class Plugin {
 				}
 				wp_schedule_event( time() + $interval, 'cosmic_preload_cron', 'cosmic_cache_preload' );
 			}
-		} elseif ( wp_next_scheduled( 'cosmic_cache_preload' ) ) {
-			wp_clear_scheduled_hook( 'cosmic_cache_preload' );
+		} else {
+			if ( wp_next_scheduled( 'cosmic_cache_preload' ) ) {
+				wp_clear_scheduled_hook( 'cosmic_cache_preload' );
+			}
+			if ( wp_next_scheduled( 'cosmic_cache_preload_drain' ) ) {
+				wp_clear_scheduled_hook( 'cosmic_cache_preload_drain' );
+			}
 		}
 	}
 
