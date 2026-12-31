@@ -23,6 +23,12 @@ CTR="${CTR:-podman}"
 W() { "$CTR" exec "$CONTAINER" wp --allow-root --path=/var/www/html "$@"; }
 PE() { "$CTR" exec "$CONTAINER" sh -c "$1"; }
 
+# Cache host directory keeps an explicit port (PC-20), e.g. localhost_18080.
+SITE_PARTS=$(W eval '$u = home_url("/"); $p = parse_url($u); echo strtolower($p["scheme"]) . ":" . CosmicCache\Cache\Vary::sanitizeHost($p["host"] . (isset($p["port"]) ? ":" . $p["port"] : ""));' | tr -d '\r')
+SITE_SCHEME="${SITE_PARTS%%:*}"
+SITE_HOST="${SITE_PARTS#*:}"
+CACHE_DIR="/var/www/html/wp-content/cache/cosmic/$SITE_SCHEME/$SITE_HOST"
+
 echo "== 1. First (uncached) request writes cache =="
 # Warm-up: right after bootstrap the very first request races the freshly
 # generated config (compile + opcache invalidate) and can miss capturing a
@@ -31,14 +37,14 @@ echo "== 1. First (uncached) request writes cache =="
 curl -s -o /dev/null "$URL/"
 for try in $(seq 1 10); do
 	PE 'test -f /var/www/html/wp-content/cache/cosmic/config.php && echo "config.php OK"'
-	PE 'ls /var/www/html/wp-content/cache/cosmic/http/localhost/*.html >/dev/null 2>&1 && echo "cache file OK" || echo "cache file MISSING"'
-	if PE 'ls /var/www/html/wp-content/cache/cosmic/http/localhost/*.html >/dev/null 2>&1'; then
+	PE "ls $CACHE_DIR/*.html >/dev/null 2>&1 && echo 'cache file OK' || echo 'cache file MISSING'"
+	if PE "ls $CACHE_DIR/*.html >/dev/null 2>&1"; then
 		break
 	fi
 	sleep 1
 	curl -s -o /dev/null "$URL/"
 done
-PE 'ls /var/www/html/wp-content/cache/cosmic/http/localhost/*.html >/dev/null 2>&1' || { echo "cache file still MISSING after warm-up (BAD)"; exit 1; }
+PE "ls $CACHE_DIR/*.html >/dev/null 2>&1" || { echo "cache file still MISSING after warm-up (BAD)"; exit 1; }
 
 echo "== 2. Second (cached) request is served pre-boot =="
 PE 'mkdir -p /var/www/html/wp-content/mu-plugins && printf "<?php\nadd_action(\"init\", function(){ file_put_contents(\"/tmp/booted\", time()); });\n" > /var/www/html/wp-content/mu-plugins/boot-probe.php && rm -f /tmp/booted'
@@ -57,10 +63,10 @@ after=$(PE 'stat -c %Y /var/www/html/wp-content/cache/cosmic/config.php')
 echo "== 4. Purge hooks fire on post save =="
 PE 'rm -rf /var/www/html/wp-content/cache/cosmic/http'
 curl -s -o /dev/null "$URL/"
-PE 'ls /var/www/html/wp-content/cache/cosmic/http/localhost/*.html >/dev/null 2>&1 && echo "cached before post save"'
+PE "ls $CACHE_DIR/*.html >/dev/null 2>&1 && echo 'cached before post save'"
 PID=$(W post list --post_type=post --format=ids | head -1 | tr -d '[:space:]')
 W post update "$PID" --post_title="Smoke $RANDOM" >/dev/null
-PE 'n=$(ls /var/www/html/wp-content/cache/cosmic/http/localhost/*.html 2>/dev/null | wc -l); [ "$n" -eq 0 ] && echo "cache purged after post save" || { echo "NOT purged (BAD): $n files remain"; exit 1; }'
+PE "n=\$(ls $CACHE_DIR/*.html 2>/dev/null | wc -l); [ \"\$n\" -eq 0 ] && echo 'cache purged after post save' || { echo \"NOT purged (BAD): \$n files remain\"; exit 1; }"
 
 echo "== 5. wp cosmic status / purge =="
 W cosmic status

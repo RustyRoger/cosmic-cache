@@ -52,7 +52,7 @@ curl -s -o /dev/null "$URL/"
 XAR=$(curl -s -D - -o /dev/null "$URL/" | grep -i '^x-accel-redirect:' | tr -d '\r' | awk '{print $2}')
 [ -n "$XAR" ] || { echo "X-Accel-Redirect header MISSING"; exit 1; }
 case "$XAR" in
-  /cosmic-cache/http/localhost/*.html) echo "X-Accel-Redirect URI OK ($XAR)" ;;
+  /cosmic-cache/http/localhost*/*.html) echo "X-Accel-Redirect URI OK ($XAR)" ;;
   *) echo "X-Accel-Redirect URI UNEXPECTED ($XAR)"; exit 1 ;;
 esac
 
