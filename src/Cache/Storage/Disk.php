@@ -16,31 +16,306 @@ final class Disk {
 	/**
 	 * Store HTML atomically with precompressed variants.
 	 *
-	 * @param string              $file Absolute cache file path.
-	 * @param string              $html
+	 * Variants are prepared before anything is published, then the whole set is
+	 * published under the cache-generation lock: stale variants are removed
+	 * before the new HTML is renamed in, so concurrent readers never mix old
+	 * and new bytes (PC-11, PC-23). A compression/write failure removes the
+	 * stale variant instead of leaving it to be served for the new HTML, and
+	 * makes the call return false.
+	 *
+	 * When `$expected_generation` is given (request snapshot taken before
+	 * rendering), the store is aborted if any purge bumped the generation in
+	 * the meantime, preventing a request started before a purge from
+	 * repopulating stale content.
+	 *
+	 * @param string   $file Absolute cache file path.
+	 * @param string   $html
 	 * @param array<string,mixed> $settings
+	 * @param int|null $expected_generation Generation snapshot or null to skip check.
 	 * @return bool
 	 */
-	public static function store( string $file, string $html, array $settings ): bool {
+	public static function store( string $file, string $html, array $settings, ?int $expected_generation = null ): bool {
 		$dir = dirname( $file );
 		if ( ! is_dir( $dir ) && ! @mkdir( $dir, 0755, true ) && ! is_dir( $dir ) ) {
 			return false;
 		}
 
-		if ( ! self::atomicWrite( $file, $html ) ) {
+		$ok = true;
+
+		// Prepare the HTML payload in a temp file first.
+		$html_tmp = self::prepareTemp( $file, $html );
+		if ( null === $html_tmp ) {
 			return false;
 		}
 
+		// Prepare compressed variants; keep track of which ones are expected.
+		$variants = array(); // extension => temp path|null.
 		if ( ! empty( $settings['gzip'] ) ) {
-			self::atomicWrite( $file . '.gz', gzencode( $html, 6 ) );
+			$gz = function_exists( 'gzencode' ) ? gzencode( $html, 6 ) : false;
+			if ( is_string( $gz ) ) {
+				$tmp = self::prepareTemp( $file . '.gz', $gz );
+				if ( null !== $tmp ) {
+					$variants['.gz'] = $tmp;
+				} else {
+					$variants['.gz'] = null;
+					$ok              = false;
+				}
+			} else {
+				$variants['.gz'] = null;
+				$ok              = false;
+			}
 		}
 
-		if ( ! empty( $settings['brotli'] ) && function_exists( 'brotli_compress' ) ) {
-			$mode = defined( 'BROTLI_GENERIC' ) ? BROTLI_GENERIC : 0;
-			self::atomicWrite( $file . '.br', brotli_compress( $html, 6, $mode ) );
+		if ( ! empty( $settings['brotli'] ) ) {
+			if ( function_exists( 'brotli_compress' ) ) {
+				$mode = defined( 'BROTLI_GENERIC' ) ? BROTLI_GENERIC : 0;
+				$br   = brotli_compress( $html, 6, $mode );
+				if ( is_string( $br ) ) {
+					$tmp = self::prepareTemp( $file . '.br', $br );
+					if ( null !== $tmp ) {
+						$variants['.br'] = $tmp;
+					} else {
+						$variants['.br'] = null;
+						$ok              = false;
+					}
+				} else {
+					$variants['.br'] = null;
+					$ok              = false;
+				}
+			} else {
+				// Extension unavailable: never leave a stale .br behind.
+				$variants['.br'] = null;
+			}
 		}
 
-		return true;
+		$lock = self::lockGeneration();
+		if ( false !== $lock && null !== $expected_generation && self::readGenerationLocked( $lock ) !== $expected_generation ) {
+			// A purge happened while this page was rendering: discard.
+			self::releaseGeneration( $lock );
+			self::cleanupTemp( $html_tmp );
+			foreach ( $variants as $tmp ) {
+				if ( null !== $tmp ) {
+					self::cleanupTemp( $tmp );
+				}
+			}
+			return false;
+		}
+
+		// Remove old compressed variants first: a reader can serve the old HTML
+		// (still coherent) or fall back to the new HTML, never old bytes under
+		// a new HTML file.
+		foreach ( array( '.gz', '.br' ) as $ext ) {
+			if ( is_file( $file . $ext ) ) {
+				@unlink( $file . $ext );
+			}
+		}
+
+		if ( ! @rename( $html_tmp, $file ) ) {
+			self::cleanupTemp( $html_tmp );
+			$ok = false;
+		} else {
+			@chmod( $file, 0644 );
+		}
+
+		foreach ( $variants as $ext => $tmp ) {
+			if ( null === $tmp ) {
+				if ( is_file( $file . $ext ) ) {
+					@unlink( $file . $ext );
+				}
+				continue;
+			}
+			if ( ! @rename( $tmp, $file . $ext ) ) {
+				self::cleanupTemp( $tmp );
+				if ( is_file( $file . $ext ) ) {
+					@unlink( $file . $ext );
+				}
+				$ok = false;
+			} else {
+				@chmod( $file . $ext, 0644 );
+			}
+		}
+
+		if ( false !== $lock ) {
+			self::releaseGeneration( $lock );
+		}
+
+		return $ok;
+	}
+
+	/**
+	 * Write `$content` to a unique temp file next to `$file` and return its
+	 * path (or null on failure). Publication happens later via rename().
+	 *
+	 * @param string $file
+	 * @param string $content
+	 * @return string|null
+	 */
+	private static function prepareTemp( string $file, string $content ): ?string {
+		$tmp = $file . '.' . bin2hex( random_bytes( 6 ) ) . '.tmp';
+		$fp  = @fopen( $tmp, 'xb' );
+		if ( false === $fp ) {
+			return null;
+		}
+
+		$ok = false;
+		if ( flock( $fp, LOCK_EX ) ) {
+			$length  = strlen( $content );
+			$written = 0;
+			while ( $written < $length ) {
+				$chunk = @fwrite( $fp, substr( $content, $written ) );
+				if ( false === $chunk || 0 === $chunk ) {
+					break;
+				}
+				$written += $chunk;
+			}
+			$flushed = fflush( $fp );
+			if ( function_exists( 'fsync' ) ) {
+				@fsync( $fp );
+			}
+			flock( $fp, LOCK_UN );
+			$ok = ( $written === $length ) && $flushed;
+		}
+		fclose( $fp );
+
+		if ( ! $ok ) {
+			@unlink( $tmp );
+			return null;
+		}
+		return $tmp;
+	}
+
+	/**
+	 * Remove a prepared temp file.
+	 *
+	 * @param string $tmp
+	 * @return void
+	 */
+	private static function cleanupTemp( string $tmp ): void {
+		if ( is_file( $tmp ) ) {
+			@unlink( $tmp );
+		}
+	}
+
+	/**
+	 * Current cache generation for the active cache root.
+	 *
+	 * @param string|null $root Optional explicit root.
+	 * @return int
+	 */
+	public static function generation( ?string $root = null ): int {
+		$root = $root ?? \CosmicCache\Cache\Vary::cacheRoot();
+		if ( '' === $root ) {
+			return 0;
+		}
+		return self::readGenerationFile( $root . '/.generation' );
+	}
+
+	/**
+	 * Advance the generation (called on every purge) so in-flight renders
+	 * cannot repopulate stale cache entries (PC-23).
+	 *
+	 * @param string|null $root Optional explicit root.
+	 * @return int The new generation.
+	 */
+	public static function bumpGeneration( ?string $root = null ): int {
+		$root = $root ?? \CosmicCache\Cache\Vary::cacheRoot();
+		if ( '' === $root ) {
+			return 0;
+		}
+		if ( ! is_dir( $root ) && ! @mkdir( $root, 0755, true ) && ! is_dir( $root ) ) {
+			return 0;
+		}
+
+		$lock = self::lockGeneration( $root );
+		if ( false === $lock ) {
+			return self::readGenerationFile( $root . '/.generation' );
+		}
+
+		$next = self::readGenerationLocked( $lock ) + 1;
+		$file = $root . '/.generation';
+		$tmp  = $file . '.' . bin2hex( random_bytes( 6 ) ) . '.tmp';
+		if ( false !== @file_put_contents( $tmp, (string) $next, LOCK_EX ) ) {
+			if ( ! @rename( $tmp, $file ) ) {
+				@unlink( $tmp );
+				$next = self::readGenerationLocked( $lock );
+			} else {
+				@chmod( $file, 0644 );
+			}
+		} else {
+			$next = self::readGenerationLocked( $lock );
+		}
+
+		self::releaseGeneration( $lock );
+		return $next;
+	}
+
+	/**
+	 * Acquire the exclusive generation lock for a root.
+	 *
+	 * @param string|null $root
+	 * @return resource|false
+	 */
+	private static function lockGeneration( ?string $root = null ) {
+		$root = $root ?? \CosmicCache\Cache\Vary::cacheRoot();
+		if ( '' === $root ) {
+			return false;
+		}
+		if ( ! is_dir( $root ) && ! @mkdir( $root, 0755, true ) && ! is_dir( $root ) ) {
+			return false;
+		}
+		$fp = @fopen( $root . '/.generation.lock', 'c+' );
+		if ( false === $fp ) {
+			return false;
+		}
+		if ( ! flock( $fp, LOCK_EX ) ) {
+			fclose( $fp );
+			return false;
+		}
+		return $fp;
+	}
+
+	/**
+	 * Release the generation lock.
+	 *
+	 * @param resource $fp
+	 * @return void
+	 */
+	private static function releaseGeneration( $fp ): void {
+		flock( $fp, LOCK_UN );
+		fclose( $fp );
+	}
+
+	/**
+	 * Read the generation file relative to an already-locked root.
+	 *
+	 * @param resource $fp Lock handle; its stream path gives the root.
+	 * @return int
+	 */
+	private static function readGenerationLocked( $fp ): int {
+		$meta = stream_get_meta_data( $fp );
+		$path = isset( $meta['uri'] ) ? (string) $meta['uri'] : '';
+		$root = '' !== $path ? dirname( $path ) : '';
+		if ( '' === $root ) {
+			return 0;
+		}
+		return self::readGenerationFile( $root . '/.generation' );
+	}
+
+	/**
+	 * Read a generation file, tolerating absence/corruption.
+	 *
+	 * @param string $file
+	 * @return int
+	 */
+	private static function readGenerationFile( string $file ): int {
+		if ( ! is_file( $file ) ) {
+			return 0;
+		}
+		$raw = @file_get_contents( $file );
+		if ( false === $raw || ! ctype_digit( trim( $raw ) ) ) {
+			return 0;
+		}
+		return (int) trim( $raw );
 	}
 
 	/**

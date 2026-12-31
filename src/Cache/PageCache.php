@@ -13,6 +13,14 @@ namespace CosmicCache\Cache;
 final class PageCache {
 
 	/**
+	 * Generation snapshot taken when buffering starts, used by Disk::store()
+	 * to discard a render that raced with a purge (PC-23).
+	 *
+	 * @var int|null
+	 */
+	private $generation = null;
+
+	/**
 	 * Begin buffering on template_redirect when the request is cacheable.
 	 *
 	 * @return void
@@ -55,6 +63,7 @@ final class PageCache {
 			return;
 		}
 
+		$this->generation = Storage\Disk::generation();
 		ob_start( array( $this, 'capture' ), 0, PHP_OUTPUT_HANDLER_STDFLAGS );
 	}
 
@@ -100,7 +109,7 @@ final class PageCache {
 			// Preloader requests are stored but must not schedule a new crawl.
 			$is_preload = isset( $_SERVER['HTTP_X_COSMIC_PRELOAD'] ) && '1' === $_SERVER['HTTP_X_COSMIC_PRELOAD'];
 
-			$stored = Storage\Disk::store( $file, $html, $settings );
+			$stored = Storage\Disk::store( $file, $html, $settings, $this->generation );
 
 			if ( $stored ) {
 				if ( ! $is_preload ) {

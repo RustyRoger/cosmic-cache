@@ -674,6 +674,27 @@ class PurgerTest extends TestCase {
 		$this->assertContains( 'https://example.com/category/old-slug/', $this->queued_urls() );
 	}
 
+	public function test_every_purge_advances_generation(): void {
+		$disk = \CosmicCache\Cache\Storage\Disk::class;
+		$purger = new Purger();
+
+		$before = $disk::generation();
+		$purger->purge_all();
+		$after_all = $disk::generation();
+		$this->assertGreaterThan( $before, $after_all );
+
+		$purger->purge_urls( array( 'https://example.com/hello-world/' ), $this->settings() );
+		$after_url = $disk::generation();
+		$this->assertGreaterThan( $after_all, $after_url );
+
+		$purger->purge_prefix( 'https', $this->settings() );
+		$after_prefix = $disk::generation();
+		$this->assertGreaterThan( $after_url, $after_prefix );
+
+		$purger->purge_regex( '#/x/#' );
+		$this->assertGreaterThan( $after_prefix, $disk::generation() );
+	}
+
 	public function test_pagination_limits_are_filterable(): void {
 		add_filter(
 			'cosmic_cache_purge_path_limit',

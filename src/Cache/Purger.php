@@ -195,7 +195,13 @@ final class Purger {
 	 */
 	public function purge_all(): int {
 		$root = Vary::cacheRoot();
-		if ( '' === $root || ! Vary::cacheRootIsSafe() || ! is_dir( $root ) ) {
+		if ( '' === $root || ! Vary::cacheRootIsSafe() ) {
+			return 0;
+		}
+
+		// Invalidate in-flight renders before deleting files (PC-23).
+		Storage\Disk::bumpGeneration();
+		if ( ! is_dir( $root ) ) {
 			return 0;
 		}
 
@@ -235,6 +241,10 @@ final class Purger {
 	public function purge_urls( array $urls, ?array $settings = null ): int {
 		$settings = $settings ?? \CosmicCache\Config::runtime();
 		$urls     = apply_filters( 'cosmic_cache_purge_urls', $urls, $settings );
+
+		if ( $urls && '' !== Vary::cacheRoot() && Vary::cacheRootIsSafe() ) {
+			Storage\Disk::bumpGeneration();
+		}
 
 		$count = 0;
 		foreach ( $urls as $url ) {
@@ -365,7 +375,11 @@ final class Purger {
 	public function purge_prefix( string $prefix, ?array $settings = null ): int {
 		$settings = $settings ?? \CosmicCache\Config::runtime();
 		$root     = Vary::cacheRoot();
-		if ( '' === $root || '' === $prefix || ! Vary::cacheRootIsSafe() || ! is_dir( $root ) ) {
+		if ( '' === $root || '' === $prefix || ! Vary::cacheRootIsSafe() ) {
+			return 0;
+		}
+		Storage\Disk::bumpGeneration();
+		if ( ! is_dir( $root ) ) {
 			return 0;
 		}
 
@@ -407,7 +421,11 @@ final class Purger {
 	public function purge_regex( string $pattern, ?array $settings = null, int $max = 5000 ): int {
 		$settings = $settings ?? \CosmicCache\Config::runtime();
 		$root     = Vary::cacheRoot();
-		if ( '' === $root || '' === $pattern || ! Vary::cacheRootIsSafe() || ! is_dir( $root ) ) {
+		if ( '' === $root || '' === $pattern || ! Vary::cacheRootIsSafe() ) {
+			return 0;
+		}
+		Storage\Disk::bumpGeneration();
+		if ( ! is_dir( $root ) ) {
 			return 0;
 		}
 

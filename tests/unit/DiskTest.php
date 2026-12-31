@@ -70,6 +70,51 @@ class DiskTest extends TestCase {
 		$this->assertFileDoesNotExist( $file . '.gz' );
 	}
 
+	public function test_store_reports_failure_and_removes_stale_variant_when_variant_write_fails(): void {
+		$settings = array( 'gzip' => true, 'brotli' => false );
+		$file     = $this->tmp . '/cache.html';
+		$html     = '<p>fresh</p>';
+
+		// Make the .gz target impossible to rename onto (a directory).
+		mkdir( $file . '.gz' );
+		file_put_contents( $file . '.gz/keep', 'x' );
+
+		$this->assertFalse( Disk::store( $file, $html, $settings ) );
+		$this->assertSame( $html, file_get_contents( $file ) );
+		$this->assertFalse( is_file( $file . '.gz' ) );
+	}
+
+	public function test_store_removes_stale_brotli_when_extension_is_unavailable(): void {
+		if ( function_exists( 'brotli_compress' ) ) {
+			$this->markTestSkipped( 'brotli available' );
+		}
+		$file = $this->tmp . '/cache.html';
+		file_put_contents( $file . '.br', 'stale-brotli' );
+
+		$this->assertTrue( Disk::store( $file, '<p>new</p>', array( 'gzip' => false, 'brotli' => true ) ) );
+		$this->assertFileDoesNotExist( $file . '.br' );
+	}
+
+	public function test_store_aborts_when_generation_changed_since_snapshot(): void {
+		$settings = array( 'gzip' => false, 'brotli' => false );
+		$file     = $this->tmp . '/cache.html';
+		$gen      = Disk::generation();
+
+		$this->assertFalse( Disk::store( $file, '<p>stale</p>', $settings, $gen + 1 ) );
+		$this->assertFileDoesNotExist( $file );
+
+		$this->assertTrue( Disk::store( $file, '<p>fresh</p>', $settings, $gen ) );
+		$this->assertSame( '<p>fresh</p>', file_get_contents( $file ) );
+	}
+
+	public function test_bump_generation_increments_monotonically(): void {
+		$root = $this->tmp . '/gen-root';
+		$this->assertSame( 0, Disk::generation( $root ) );
+		$this->assertSame( 1, Disk::bumpGeneration( $root ) );
+		$this->assertSame( 2, Disk::bumpGeneration( $root ) );
+		$this->assertSame( 2, Disk::generation( $root ) );
+	}
+
 	public function test_gc_respects_ttl_and_bound(): void {
 		$settings = array( 'gzip' => false, 'brotli' => false, 'ttl' => 10 );
 
