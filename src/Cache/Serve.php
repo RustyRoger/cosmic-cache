@@ -104,7 +104,18 @@ final class Serve {
 	 * @return void
 	 */
 	private static function expire_variants( string $file ): void {
-		foreach ( array( $file, $file . '.gz', $file . '.br' ) as $candidate ) {
+		$variants = array( $file, $file . '.gz', $file . '.br' );
+
+		// Remove every `.vary-*` sibling sharing the same request hash (mobile,
+		// cookie, logged-in variants) so no stale variant survives expiry (PC-25).
+		if ( preg_match( '#^([0-9a-f]{40})\.html$#', basename( $file ), $m ) ) {
+			$siblings = glob( dirname( $file ) . '/' . $m[1] . '.vary-*.html*' );
+			if ( is_array( $siblings ) ) {
+				$variants = array_merge( $variants, $siblings );
+			}
+		}
+
+		foreach ( array_unique( $variants ) as $candidate ) {
 			if ( is_file( $candidate ) ) {
 				@unlink( $candidate );
 			}
@@ -222,7 +233,10 @@ final class Serve {
 			if ( $encoding ) {
 				header( 'Content-Encoding: ' . $encoding );
 			}
-			header( self::varyHeader( $settings ) );
+			$vary = self::varyHeader( $settings );
+			if ( '' !== $vary ) {
+				header( $vary );
+			}
 			header( self::cacheControl( $settings ) );
 
 			$mtime = (int) @filemtime( $path );
@@ -327,17 +341,19 @@ final class Serve {
 	private static function negotiate( array $settings, string $file ): array {
 		$accept = strtolower( (string) ( $_SERVER['HTTP_ACCEPT_ENCODING'] ?? '' ) );
 		$gzip   = ! empty( $settings['gzip'] );
-		$brotli = ! empty( $settings['brotli'] ) && function_exists( 'brotli_compress' );
+		$brotli = ! empty( $settings['brotli'] );
 
 		$prefs = self::encodingPrefs( $accept );
+		$br_q  = self::encodingQuality( $prefs, array( 'br' ) );
+		$gz_q  = self::encodingQuality( $prefs, array( 'gzip', 'x-gzip' ) );
 
-		// Never serve an encoding the client disabled with ;q=0 (SPEC §7 best
-		// variant is preferred, so br is checked before gzip as before).
-		if ( $brotli && is_file( $file . '.br' ) && self::prefAccept( $prefs, 'br' ) ) {
+		// Only serve a coding the client explicitly accepts (or via `*`), and
+		// pick the highest q-value; ties keep brotli as the better variant.
+		if ( $brotli && is_file( $file . '.br' ) && $br_q > 0 && $br_q >= $gz_q ) {
 			return array( $file . '.br', 'br' );
 		}
 
-		if ( $gzip && is_file( $file . '.gz' ) && self::prefAccept( $prefs, 'gzip', 'deflate', 'x-gzip' ) ) {
+		if ( $gzip && is_file( $file . '.gz' ) && $gz_q > 0 ) {
 			return array( $file . '.gz', 'gzip' );
 		}
 
@@ -371,28 +387,32 @@ final class Serve {
 					$q = (float) trim( $kv[1] );
 				}
 			}
-			$prefs[ $name ] = $q;
+			$prefs[ $name ] = max( $prefs[ $name ] ?? 0, $q );
 		}
 		return $prefs;
 	}
 
 	/**
-	 * Is any alias accepted (q > 0) in the header?
+	 * Resolve the effective q-value for a coding and its known aliases. An
+	 * explicit alias with a positive q wins over another alias disabled with
+	 * q=0 (e.g. `gzip;q=0, x-gzip;q=1`); otherwise the best explicit value is
+	 * used, falling back to `*` when present.
 	 *
 	 * @param array<string,int|float> $prefs
-	 * @param string                  ...$names
-	 * @return bool
+	 * @param array<int,string>       $names Coding + aliases.
+	 * @return float
 	 */
-	private static function prefAccept( array $prefs, string ...$names ): bool {
+	private static function encodingQuality( array $prefs, array $names ): float {
+		$explicit = array();
 		foreach ( $names as $name ) {
 			if ( isset( $prefs[ $name ] ) ) {
-				return (float) $prefs[ $name ] > 0;
+				$explicit[] = (float) $prefs[ $name ];
 			}
 		}
-		// No explicit mention: a bare header like "br" couldn't reach here, and
-		// an absent gzip token with a wildcard means "anything". Choose the
-		// default only when a wildcard is present; otherwise fall through.
-		return isset( $prefs['*'] ) && (float) $prefs['*'] > 0;
+		if ( $explicit ) {
+			return max( $explicit );
+		}
+		return isset( $prefs['*'] ) ? (float) $prefs['*'] : 0.0;
 	}
 
 	/**
@@ -404,7 +424,7 @@ final class Serve {
 	private static function varyHeader( array $settings ): string {
 		$vary = array();
 
-		if ( ! empty( $settings['gzip'] ) || ( ! empty( $settings['brotli'] ) && function_exists( 'brotli_compress' ) ) ) {
+		if ( ! empty( $settings['gzip'] ) || ! empty( $settings['brotli'] ) ) {
 			$vary[] = 'Accept-Encoding';
 		}
 
@@ -412,7 +432,7 @@ final class Serve {
 			$vary[] = 'Cookie, User-Agent';
 		}
 
-		return 'Vary: ' . implode( ', ', $vary );
+		return $vary ? 'Vary: ' . implode( ', ', $vary ) : '';
 	}
 
 	/**
@@ -441,15 +461,31 @@ final class Serve {
 	 * @return bool
 	 */
 	private static function isNotModified( int $mtime, string $etag ): bool {
-		$if_none_match = trim( (string) ( $_SERVER['HTTP_IF_NONE_MATCH'] ?? '' ), '"' );
-		if ( '' !== $if_none_match && $if_none_match === $etag ) {
-			return true;
+		// RFC 9110: If-None-Match takes precedence over If-Modified-Since.
+		$if_none_match = trim( (string) ( $_SERVER['HTTP_IF_NONE_MATCH'] ?? '' ) );
+		if ( '' !== $if_none_match ) {
+			if ( '*' === $if_none_match ) {
+				return true;
+			}
+			foreach ( explode( ',', $if_none_match ) as $candidate ) {
+				$candidate = trim( $candidate );
+				if ( 0 === stripos( $candidate, 'W/' ) ) {
+					$candidate = trim( substr( $candidate, 2 ) );
+				}
+				if ( strlen( $candidate ) >= 2 && '"' === $candidate[0] && '"' === substr( $candidate, -1 ) ) {
+					$candidate = substr( $candidate, 1, -1 );
+				}
+				if ( $candidate === $etag ) {
+					return true;
+				}
+			}
+			return false;
 		}
 
-		$if_modified_since = (string) ( $_SERVER['HTTP_IF_MODIFIED_SINCE'] ?? '' );
+		$if_modified_since = trim( (string) ( $_SERVER['HTTP_IF_MODIFIED_SINCE'] ?? '' ) );
 		if ( '' !== $if_modified_since ) {
 			$since = strtotime( $if_modified_since );
-			if ( false !== $since && (int) $since === $mtime ) {
+			if ( false !== $since && (int) $since >= $mtime ) {
 				return true;
 			}
 		}

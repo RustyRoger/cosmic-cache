@@ -156,6 +156,138 @@ namespace CosmicCache\Tests {
 		}
 
 		/**
+		 * Invoke a private static Serve method through reflection.
+		 *
+		 * @param string $method
+		 * @param array  $args
+		 * @return mixed
+		 */
+		private function callServe( string $method, array $args ) {
+			$ref = new \ReflectionMethod( Serve::class, $method );
+			$ref->setAccessible( true );
+			return $ref->invokeArgs( null, $args );
+		}
+
+		/**
+		 * Pick a variant for a given Accept-Encoding header and available files.
+		 *
+		 * @param string $accept
+		 * @param bool   $gz
+		 * @param bool   $br
+		 * @return array{0:string,1:string|null}
+		 */
+		private function negotiate( string $accept, bool $gz = true, bool $br = true ): array {
+			$dir = sys_get_temp_dir() . '/ccneg-' . bin2hex( random_bytes( 4 ) );
+			mkdir( $dir, 0755, true );
+			$file = $dir . '/page.html';
+			file_put_contents( $file, 'BODY' );
+			if ( $gz ) {
+				file_put_contents( $file . '.gz', 'GZIP' );
+			}
+			if ( $br ) {
+				file_put_contents( $file . '.br', 'BR' );
+			}
+			$_SERVER['HTTP_ACCEPT_ENCODING'] = $accept;
+			$settings = array_merge( $this->settings(), array( 'gzip' => $gz, 'brotli' => $br ) );
+			$out = $this->callServe( 'negotiate', array( $settings, $file ) );
+			foreach ( array( $file . '.br', $file . '.gz', $file ) as $f ) {
+				@unlink( $f );
+			}
+			@rmdir( $dir );
+			return $out;
+		}
+
+		public function test_encoding_negotiation_does_not_treat_deflate_as_gzip(): void {
+			list( $path, $encoding ) = $this->negotiate( 'deflate' );
+			$this->assertStringEndsWith( '/page.html', $path );
+			$this->assertNull( $encoding );
+
+			list( $path, $encoding ) = $this->negotiate( 'gzip;q=0, x-gzip;q=1' );
+			$this->assertStringEndsWith( '/page.html.gz', $path );
+			$this->assertSame( 'gzip', $encoding );
+
+			list( $path, $encoding ) = $this->negotiate( 'br;q=0.2, gzip;q=0.9' );
+			$this->assertStringEndsWith( '/page.html.gz', $path );
+			$this->assertSame( 'gzip', $encoding );
+
+			list( $path, $encoding ) = $this->negotiate( 'br;q=0.9, gzip;q=0.2' );
+			$this->assertStringEndsWith( '/page.html.br', $path );
+			$this->assertSame( 'br', $encoding );
+
+			list( $path, $encoding ) = $this->negotiate( '*;q=0.5, gzip;q=0' );
+			$this->assertStringEndsWith( '/page.html.br', $path );
+			$this->assertSame( 'br', $encoding );
+
+			list( $path, $encoding ) = $this->negotiate( 'identity' );
+			$this->assertNull( $encoding );
+		}
+
+		public function test_http_conditionals_support_weak_and_list_and_ims_precedence(): void {
+			$mtime = 1700000000;
+			$etag  = 'abc123';
+
+			$_SERVER['HTTP_IF_NONE_MATCH'] = 'W/"' . $etag . '"';
+			unset( $_SERVER['HTTP_IF_MODIFIED_SINCE'] );
+			$this->assertTrue( $this->callServe( 'isNotModified', array( $mtime, $etag ) ) );
+
+			$_SERVER['HTTP_IF_NONE_MATCH'] = '"other", "' . $etag . '"';
+			$this->assertTrue( $this->callServe( 'isNotModified', array( $mtime, $etag ) ) );
+
+			$_SERVER['HTTP_IF_NONE_MATCH'] = '*';
+			$this->assertTrue( $this->callServe( 'isNotModified', array( $mtime, $etag ) ) );
+
+			// If-None-Match takes precedence over If-Modified-Since.
+			$_SERVER['HTTP_IF_NONE_MATCH']        = '"nope"';
+			$_SERVER['HTTP_IF_MODIFIED_SINCE']    = gmdate( 'D, d M Y H:i:s', $mtime + 100 ) . ' GMT';
+			$this->assertFalse( $this->callServe( 'isNotModified', array( $mtime, $etag ) ) );
+
+			// A later If-Modified-Since also matches (not only exact equality).
+			unset( $_SERVER['HTTP_IF_NONE_MATCH'] );
+			$this->assertTrue( $this->callServe( 'isNotModified', array( $mtime, $etag ) ) );
+
+			$_SERVER['HTTP_IF_MODIFIED_SINCE'] = gmdate( 'D, d M Y H:i:s', $mtime - 100 ) . ' GMT';
+			$this->assertFalse( $this->callServe( 'isNotModified', array( $mtime, $etag ) ) );
+		}
+
+		public function test_vary_header_is_not_empty_when_no_variants_and_no_compression(): void {
+			$settings = $this->settings();
+			$this->assertSame( '', $this->callServe( 'varyHeader', array( $settings ) ) );
+
+			$settings['gzip'] = true;
+			$this->assertSame( 'Vary: Accept-Encoding', $this->callServe( 'varyHeader', array( $settings ) ) );
+
+			$settings['gzip']           = false;
+			$settings['cache_mobile']   = true;
+			$this->assertSame( 'Vary: Cookie, User-Agent', $this->callServe( 'varyHeader', array( $settings ) ) );
+		}
+
+		public function test_expired_entry_removes_all_vary_siblings(): void {
+			$old = time() - 7200;
+			list( $out, $status ) = $this->run_child(
+				'$root = sys_get_temp_dir() . "/ccdispatch-" . bin2hex(random_bytes(4));' .
+				'define("COSMIC_CACHE_DIR", $root);' .
+				'$settings = ' . var_export( $this->settings(), true ) . ';' .
+				'@mkdir($root, 0755, true);' .
+				'file_put_contents($root . "/config.php", "<?php\n// Cosmic Cache runtime config. Generated 2026-01-01T00:00:00+00:00. Do not edit.\nreturn " . var_export($settings, true) . ";\n");' .
+				'$env = array("scheme" => "https", "host" => "example.com", "path" => "/hello/", "method" => "GET", "ua" => "", "query" => array(), "cookies" => array());' .
+				'$file = \CosmicCache\Cache\Vary::resolveFile($settings, $env, 0);' .
+				'@mkdir(dirname($file), 0755, true);' .
+				'file_put_contents($file, "STALE_BODY");' .
+				'$vary = substr($file, 0, -5) . ".vary-abc.html";' .
+				'file_put_contents($vary, "MOBILE_STALE");' .
+				'file_put_contents($vary . ".gz", gzencode("MOBILE_STALE"));' .
+				'touch($file, ' . $old . ');' .
+				'$_SERVER = array("REQUEST_METHOD" => "GET", "HTTP_ACCEPT_ENCODING" => "", "HTTP_HOST" => "example.com", "REQUEST_URI" => "/hello/", "HTTPS" => "on");' .
+				'register_shutdown_function(function () use ($vary, $root) { echo "\n__VARY__" . (is_file($vary) ? "yes" : "no") . "\n"; echo "\n__VARYGZ__" . (is_file($vary . ".gz") ? "yes" : "no") . "\n"; @rmdir(dirname($vary)); @rmdir($root . "/https"); @rmdir($root); });' .
+				'\\' . Serve::class . '::dispatch();' .
+				'echo "\n__REBOOTED__\n";'
+			);
+			$this->assertSame( 0, $status );
+			$this->assertStringContainsString( '__VARY__no', $out );
+			$this->assertStringContainsString( '__VARYGZ__no', $out );
+		}
+
+		/**
 		 * sendfileHeader() must only emit a header for the two server-assisted
 		 * strategies, only for paths inside the cache root, and fail open (null)
 		 * otherwise so the hot path falls back to readfile().
