@@ -252,8 +252,10 @@ Actions:
 - `cosmic_cache_preload_drain` — single-event drain for a pending preload queue.
 
 Integrations ship for WooCommerce, Elementor, and WPML (conditional on the
-plugin being active; e.g. WooCommerce cart pages bypass the cache, Elementor
-CSS/JS are excluded from combining, WPML URL variants purge together).
+plugin being active). WooCommerce excludes cart/checkout/account pages, varies
+on cart contents and purges product/shop pages on CRUD, stock and variation
+changes; Elementor purges on editor save and flags Critical CSS stale; WPML
+varies/purges per-language URLs together.
 
 ## Development
 
@@ -261,6 +263,8 @@ CSS/JS are excluded from combining, WPML URL variants purge together).
 composer install          # dev only (PHPUnit)
 composer run lint         # php -l over src/dropins/bootstrap
 vendor/bin/phpunit --no-coverage
+php bin/extract-pot.php --check       # tracked POT is up to date
+bash bin/verify-release.sh X.Y.Z      # release coherence guard (version/POT/docs)
 ```
 
 ### Container integration test

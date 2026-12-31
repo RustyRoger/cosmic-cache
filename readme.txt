@@ -4,7 +4,7 @@ Tags: cache, page cache, performance, optimization, cdn
 Requires at least: 6.0
 Tested up to: 7.1.3
 Requires PHP: 8.0
-Stable tag: 1.1.4
+Stable tag: 1.2.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -16,8 +16,8 @@ Cosmic Cache is a performance-oriented caching plugin:
 
 * **Pre-boot page cache** — the `advanced-cache.php` drop-in serves pages
   from disk before WordPress is loaded (fail-open hot path).
-* **Optional object cache** — `object-cache.php` drop-in on APCu/Redis/Memcached
-  with prefix-scoped flush.
+* **Optional object cache** — `object-cache.php` drop-in on Redis or APCu
+  with namespaced keys, auth/TLS support and prefix-scoped flush.
 * **Asset optimization** — combine, defer, lazy-load, CDN rewrite and more,
   applied at drawtime.
 * **Automatic cleanup** — serve-time TTL, disk-cap GC with oldest-first
@@ -108,6 +108,25 @@ from a persistent queue on the next tick.
 
 == Changelog ==
 
+= 1.2.0 =
+* Security and lifecycle hardening across settings, WP_CACHE, drop-in ownership,
+  symlink/cache-root containment, preloader SSRF, Critical CSS fetching, and
+  Redis credentials/TLS (kept in wp-config.php, never in settings).
+* Page cache: RFC 9110 conditional requests, correct encoding negotiation,
+  safe query/vary keys (array params, cookies, ports/IPv6), complete purge
+  variants and extra invalidation hooks, coherent variant publication guarded
+  by a cache generation, and robust preloader queue/locks/robots/sitemap/crawl.
+* Object cache: key format v2 with legacy namespace flush, atomic counters,
+  request-scoped runtime cache, complete API parity, standard `unserialize()`
+  with optional class filter, and honest backend detection/failover.
+* Optimization: removed unsafe CSS/JS minifiers and Delay JS; hardened DeferJS,
+  LazyLoad, Combine, CDN rewrite, Critical CSS generator and conservative HTML
+  minification.
+* WooCommerce: purge products/shop on real CRUD, stock and variation hooks.
+* Release/i18n: tokenizer-based POT extraction with plurals, contexts and
+  `--check`, unified version/POT release guard for GitHub and wordpress.org,
+  full release static gates and asset-only wordpress.org updates.
+
 = 1.1.4 =
 * Fix: the static posts page, scheduled (cron) publishing and pretty `/page/N/`
   pagination could stay stale after a new post — invalidation now covers them,
@@ -162,6 +181,12 @@ from a persistent queue on the next tick.
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.2.0 =
+Removed CSS/JS minification and Delay JS settings; check custom optimization
+configuration after updating. Existing object-cache and page-cache namespaces
+are regenerated/flushed automatically on upgrade. No action required for
+default installs.
 
 = 1.1.3 =
 Reinstall from this zip if 1.1.2 activation reported a missing drop-in;

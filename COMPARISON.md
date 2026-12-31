@@ -5,7 +5,7 @@ taken from the respective plugin pages, WordPress.org listings, pricing pages
 and independent 2026 benchmark/review articles listed in Sources. They are a
 guide, not a lab benchmark across equal environments.
 
-Last updated: 2026-08. Version compared: **Cosmic Cache 1.0.3**.
+Last updated: 2026-12. Version compared: **Cosmic Cache 1.2.0**.
 
 ---
 
@@ -21,7 +21,7 @@ Last updated: 2026-08. Version compared: **Cosmic Cache 1.0.3**.
 | **FlyingPress** | Commercial (~$51/yr) | 40k+ | Page + critical CSS service | Yes (disk) | Redis/Memcached |
 | **Cache Enabler** | Free (GPLv2) | 200k+ | Page (advanced-cache.php) | Yes (disk) | No |
 | **Hummingbird** | Free (GPLv2) + Pro (\$36/yr) | 100k+ | Page + object (Pro) | Yes (disk) | Redis/Memcached (Pro) |
-| **Cosmic Cache** | Free (GPLv2) | — | Page via advanced-cache.php + fail-open | Yes (disk, pre-boot serve) | Redis/Memcached (opt-in drop-in) |
+| **Cosmic Cache** | Free (GPLv2) | — | Page via advanced-cache.php + fail-open | Yes (disk, pre-boot serve) | Redis/APCu (opt-in drop-in) |
 
 ---
 
@@ -36,10 +36,10 @@ Legend: &#x2713; built-in, &#x2717; not available, ~ partial / paywalled / exper
 | gzip / brotli page variants | ~ gzip | &#x2713; | &#x2713; gzip | ~ gzip | ~ gzip | &#x2713; | ~ gzip | &#x2713; | **&#x2713; gzip + brotli** |
 | ETag / conditional 304 | ~ | &#x2713; | &#x2713; | ~ | ~ | ~ | &#x2713; | &#x2713; | **&#x2713;** |
 | Minify HTML | &#x2713; | &#x2713; | &#x2713; | &#x2717; | &#x2713; | &#x2713; | ~ | &#x2713; | **&#x2713; opt-in** |
-| Minify CSS/JS | &#x2713; | &#x2713; | &#x2713; | &#x2717; | &#x2713; | &#x2713; | ~ | &#x2713; | **&#x2713; opt-in** |
+| Minify CSS/JS | &#x2713; | &#x2713; | &#x2713; | &#x2717; | &#x2713; | &#x2713; | ~ | &#x2713; | **&#x2717;** (removed 1.2.0) |
 | Combine CSS/JS | &#x2713; | &#x2713; | &#x2713; | &#x2717; | &#x2713; | &#x2713; | &#x2717; | &#x2713; | **&#x2713; opt-in** |
 | Defer JS | &#x2713; | &#x2713; | &#x2713; | &#x2717; | ~ | &#x2713; | &#x2717; | &#x2713; | **&#x2713; opt-in** |
-| Delay JS | &#x2713; | &#x2713; | &#x2713; | &#x2717; | ~ | &#x2713; | &#x2717; | &#x2713; | **&#x2713; opt-in (1.0.2)**, exclude list |
+| Delay JS | &#x2713; | &#x2713; | &#x2713; | &#x2717; | ~ | &#x2713; | &#x2717; | &#x2713; | **&#x2717;** (removed 1.2.0) |
 | Critical CSS | &#x2713; (service add-on) | &#x2713; (API) | ~ | &#x2717; | ~ | &#x2713; (service) | &#x2717; | &#x2713; | **&#x2713; opt-in (1.0.2)**, manual inline |
 | Remove unused CSS | &#x2713; (service) | &#x2713; | &#x2717; | &#x2717; | &#x2717; | &#x2713; | &#x2717; | ~ | **&#x2717;** (roadmap) |
 | Lazy-load images / iframes | &#x2713; | &#x2713; | &#x2713; | &#x2717; | &#x2713; | &#x2713; | &#x2717; | &#x2713; | **&#x2713; opt-in** |
@@ -55,7 +55,7 @@ Legend: &#x2713; built-in, &#x2717; not available, ~ partial / paywalled / exper
 | Cache for WooCommerce/blocks (bypass) | &#x2713; | &#x2713; | ~ | ~ | ~ | &#x2713; | &#x2717; | ~ | **Bypass via cookie/query, purge hooks** |
 | Fail-open / safe fallback on disk error | ~ | &#x2713; | ~ | ~ | ~ | &#x2713; | ~ | ~ | **&#x2713; write-failure + critical audit** |
 | GD/prune disk cap (oldest-first) | ~ | &#x2713; | ~ | &#x2717; | ~ | ~ | &#x2717; | ~ | **&#x2713; max-files cap + .tmp sweep** |
-| i18n / locale-aware | &#x2713; | &#x2713; | &#x2713; | &#x2713; | ~ | &#x2713; | ~ | &#x2713; | **it_IT, POT 136 strings** |
+| i18n / locale-aware | &#x2713; | &#x2713; | &#x2713; | &#x2713; | ~ | &#x2713; | ~ | &#x2713; | **it_IT, tokenizer POT** |
 | CDN — free/open-source | &#x2717; commercial | &#x2713; | &#x2713; | &#x2713; | ~ (premium) | &#x2717; commercial | &#x2713; | ~ (Pro) | **&#x2713; GPLv2** |
 
 > **Legend note** for "~": in WP Rocket/FlyingPress critical & unused CSS are
@@ -74,8 +74,8 @@ Legend: &#x2713; built-in, &#x2717; not available, ~ partial / paywalled / exper
 |---|---|---|---|---|
 | Serve without loading WordPress | No — PHP serve needs WP | Yes, server-level (LiteSpeed) | No | **Yes**, `advanced-cache.php` standalone compile + pre-boot serve |
 | Body delivery (zero-copy) | readfile() | Server cache | readfile() | **X-Sendfile / X-Accel-Redirect, opt-in (1.0.3)** |
-| Storage | Disk | Disk / server cache | Disk / Redis / Memcached / object | Disk (page) + Redis/Memcached (object, opt-in) |
-| Concurrency safety | File lock | Server-side | Lock | `.tmp` atomic write + orphan sweep |
+| Storage | Disk | Disk / server cache | Disk / Redis / Memcached / object | Disk (page) + Redis/APCu (object, opt-in) |
+| Concurrency safety | File lock | Server-side | Lock | `.tmp` atomic write + cache generation + preload `flock` |
 | Overload / fail-open | Depends | Fail-open | Can fail hard on misconfig | **Fail-open by design** (read errors → WP) |
 | Admin surface | Large settings UI | Very large | Very large | Minimal (single page) |
 | Performance expert needed | No | Yes | Yes | No |

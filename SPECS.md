@@ -31,7 +31,7 @@ Cosmic Cache accelerates WordPress sites by:
 ## 3. Non-Goals
 
 - Not a full CDN; only URL rewriting to an existing CDN.
-- Critical CSS is an integration stub only (external engine required).
+- Critical CSS generation is a heuristic manual-draft helper (no browser/SaaS), not a full automated above-the-fold extraction service.
 - Not a managed image optimizer; only lazy-load + placeholder.
 - No bundled pure-PHP Redis client; object cache requires `ext-redis`/APCu or an existing object-cache drop-in.
 - No multisite support at v1. Caching is disabled on multisite unless explicitly opted in via `COSMIC_CACHE_ALLOW_MULTISITE` (unsupported): the pre-boot hot path cannot resolve the blog ID, so network-enabled installs would leak site 1's keys (including `alloptions`) to every blog. `Config::compile()` bakes `multisite_disabled` when not opted in and the serve path fails open.
@@ -75,7 +75,7 @@ cosmic-cache/
 │   │   ├── Status.php          # Detect drop-ins, benchmark, health
 │   │   └── DropInGenerator.php # Opt-in object-cache.php (ext-redis/APCu)
 │   ├── Optimization/
-│   │   ├── Minify.php          # CSS/JS regex minifier
+│   │   ├── Minify.php          # conservative HTML minifier
 │   │   ├── Combine.php         # Merge assets (order + media aware)
 │   │   ├── DeferJS.php         # async/defer, remove render-blocking
 │   │   ├── LazyLoad.php        # Images/iframes → data-src + placeholder
@@ -115,6 +115,7 @@ cosmic-cache/
 [
     // Page cache
     'enabled'                => false,   // master switch
+    'serve_method'           => 'php',   // php|x-sendfile|x-accel-redirect
     'ttl'                    => 86400,   // seconds; 0 = until purged
     'cache_mobile'           => false,   // separate mobile vary key
     'cache_logged_in'        => false,   // cache for logged-in users
@@ -129,7 +130,7 @@ cosmic-cache/
         'wp_woocommerce_session_*',
     ],
     'gzip'                   => true,
-    'brotli'                 => true,    // only used if brotli_compress() exists
+    'brotli'                 => true,    // create .br when brotli_compress() exists; serve any existing .br
     'cache_headers'          => true,    // emit Cache-Control/ETag/Last-Modified
     'preload_enabled'        => false,
     'preload_sitemap'        => '',      // sitemap URL to crawl
@@ -162,6 +163,8 @@ cosmic-cache/
     'object_cache_backend'   => 'redis', // redis|apcu
     'object_cache_host'      => '127.0.0.1',
     'object_cache_port'      => 6379,
+    'object_cache_database'  => 0,
+    'object_cache_timeout'   => 0.2,
     'object_cache_prefix'    => '',      // optional stable prefix override
 
     // Debug
@@ -281,7 +284,7 @@ Hook triggers (each filterable via `cosmic_cache_purge_urls`):
 - `edit_comment` / `delete_comment` invalidate the associated post like new comments.
 - `switch_theme`, `customize_save_after`, plugin/theme `upgrader_process_complete`, and `elementor/editor/after_save` additionally flag the pasted critical CSS snippet as possibly stale (`CriticalCSS::markStale()`, option `cosmic_cache_critical_stale`): pages are purged, but the snippet needs a human refresh. Saving a fresh snippet clears the flag and records provenance (`cosmic_cache_critical_meta`: hash/time/theme/version) shown in the Optimization tab; saving an empty snippet clears the provenance instead. An admin notice nags only while the feature is in use. Nothing is ever auto-disabled (fail-open).
 - `update_option` of `siteurl`, `home`, or permalink structure → full purge. Reading-settings moves (`show_on_front`, `page_on_front`, `page_for_posts`, `sticky_posts`) → full purge. `customize_save_after` → full purge (unlike `switch_theme` it previously never purged).
-- Integration events (WooCommerce product save → product + shop page; Elementor CSS regen → full purge).
+- Integration events (WooCommerce product create/update, stock changes, variations and trash → product/variation + parent + shop page; Elementor CSS regen → full purge).
 
 Purges within one request are **deferred to `shutdown`** and de-duplicated to avoid repeated filesystem walks.
 
@@ -424,7 +427,7 @@ Requires WP-CLI ≥ 2.0; graceful no-op when WP-CLI is absent.
 
 ## 13. Integrations (`Integration/`)
 
-- **WooCommerce**: never cache cart/checkout/account pages; the integration adds `woocommerce_items_in_cart` to `cache_cookies` so pages vary on cart contents (rather than bypassing); purge product + shop page on product save.
+- **WooCommerce**: never cache cart/checkout/account pages; the integration adds `woocommerce_items_in_cart` to `cache_cookies` so pages vary on cart contents (rather than bypassing); purge the product/shop page on WooCommerce CRUD create/update hooks, stock quantity/status changes and variation saves (resolving and purging the parent product), plus `save_post_product` and `wp_trash_post`; archive and taxonomy invalidation remains handled by the standard purge hooks.
 - **Elementor**: purge full cache on `elementor/editor/after_save` (and flag the critical CSS snippet as possibly stale); bypass caching for `?elementor-preview=`.
 - **WPML**: purge per-language URL variants; vary key includes the `lang` cookie when present.
 - Each integration is registered through `cosmic_cache_integrations` (pluggable).
@@ -450,7 +453,7 @@ Filters:
 
 Actions:
 
-- `cosmic_cache_purged_all`, `cosmic_cache_purged_urls`, `cosmic_cache_preloaded` — for cache-aware plugins.
+- `cosmic_cache_purged_all`, `cosmic_cache_purged_urls`, `cosmic_cache_preloaded`, `cosmic_cache_cleanup` — for cache-aware plugins and cron; `cosmic_cache_preload` / `cosmic_cache_preload_drain` run scheduled preload and queue-drain ticks.
 
 ---
 
@@ -480,6 +483,8 @@ Actions:
 - Integration tests with `wp-env` (Docker, WP 6.x on PHP 8.0/8.5): cache hit/miss, purge hooks, preload, settings save → config regen. Purge coverage explicitly includes the unpublish (`publish → draft`) transition, feed invalidation, and comment-paged (`cpage`) URL variants.
 - Manual performance gate: cache hit must not boot WP — assert `did_action('init') === 0` and `X-Cache: HIT` header present.
 - Automated perf check in CI: a warm-cache hit completes in <5ms PHP execution (measured on the `wp-env` container against `time` around `readfile()`, excluding PHP-FPM overhead); fails the pipeline when exceeded.
+- Release gate: `bash bin/verify-release.sh <version>` checks the plugin header, `COSMIC_CACHE_VERSION`, `readme.txt` Stable tag/changelog, `CHANGELOG.md` section and POT `Project-Id-Version`; `php bin/extract-pot.php --check` rejects stale translation templates. Both are required by release/deploy workflows, and release builds run PHPStan + PHPCS before packaging.
+- i18n extraction is tokenizer-based (comments/dynamic strings ignored; concatenated literals, PHP escapes, contexts and plural forms preserved); the wordpress.org readme/assets workflow only runs when the push diff touches `readme.txt` or `.wordpress-org/`.
 
 ---
 

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] — 2026-12-31
+
 ### Added
 
 - **Object-cache Redis connection hardening** (SEC-3/OC-4, D-3): password/ACL
@@ -92,6 +94,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   alternate stylesheets and uses a CSP-safe loader (OP-15); the critical CSS
   generator preserves cascade order and modern at-rules, fixes html/body
   matching and enforces same-origin TLS fetches/limits (OP-12/OP-13/SEC-6).
+- **WooCommerce invalidation** (LC-7): product and shop pages are purged on
+  WooCommerce CRUD create/update hooks, stock quantity/status changes,
+  variation saves (including the parent product) and trash events,
+  replacing the non-existent `woocommerce_product_object_updated` hook.
+- **Release and i18n gates** (QA-14, QA-15): tokenizer-based POT extraction
+  handles concatenated literals, PHP escapes, contexts and plural forms, reads
+  the version from the plugin header and supports `--check`; `bin/verify-release.sh`
+  enforces coherence across the plugin header, `COSMIC_CACHE_VERSION`,
+  `readme.txt`, CHANGELOG and POT for both GitHub and wordpress.org releases;
+  release builds run PHPStan/PHPCS before packaging; the wordpress.org
+  readme/assets workflow deploys only when the push touches `readme.txt` or
+  `.wordpress-org/`.
 
 ## [1.1.4] — 2026-10-16
 
@@ -355,7 +369,8 @@ Initial release. Implements the full pipeline described in the project spec.
   Resolves the Lighthouse "Use efficient cache lifetimes" audit flagged on the
   live container.
 
-[Unreleased]: https://github.com/RustyRoger/cosmic-cache/compare/v1.1.4...HEAD
+[Unreleased]: https://github.com/RustyRoger/cosmic-cache/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/RustyRoger/cosmic-cache/compare/v1.1.4...v1.2.0
 [1.1.4]: https://github.com/RustyRoger/cosmic-cache/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/RustyRoger/cosmic-cache/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/RustyRoger/cosmic-cache/compare/v1.1.1...v1.1.2
