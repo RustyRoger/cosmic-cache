@@ -44,7 +44,7 @@ Performance-focused WordPress caching plugin:
   minify, JS defer, critical CSS, lazy-load, emoji removal, DNS prefetch,
   query-string stripping.
 - **CDN rewrite** for asset URLs.
-- **Automatic purge** on post (including scheduled/cron publishing, the static posts page, CPT/taxonomy archives and pretty `/page/N/` pagination), term, comment, reading-settings, customizer, menu and theme changes, plus CLI + admin tools.
+- **Automatic purge** on post (including scheduled/cron publishing, the static posts page, CPT/taxonomy archives and pretty `/page/N/` pagination), term slug/taxonomy changes + deletions, comment edits/deletions, reading-settings, customizer, menu, theme, user-profile, widget and upgrader changes, plus CLI + admin tools.
 
 Requires PHP 8.0+. No runtime dependencies; dev-only Composer packages.
 
@@ -84,8 +84,11 @@ plus precompressed `.gz` / `.br` siblings.
 - **Blog segment**: single-site installs store files with no blog segment; the
   compiled config carries a `host => blog_id` map so the pre-boot path resolves
   the segment identically on multisite.
-- **Vary / bypass** honor mobile UA, cookies, query params, user agents, and
-  URL/cookie exclusions (wildcards and `/regex/` supported).
+- **Vary / bypass** honor mobile UA, cookies, query params (array values
+  canonicalized or bypassed), user agents, and URL/cookie exclusions
+  (wildcards and `/regex/` supported). Host keys keep explicit ports and IPv6
+  literals; purge normalizes trailing slashes and removes `.vary-*` siblings of
+  paginated/query variants.
 - **Scheme detection** uses `HTTPS` / `SERVER_PORT`. `X-Forwarded-Proto` is
   honored only when `REMOTE_ADDR` matches `COSMIC_CACHE_TRUSTED_PROXIES`
   (comma-separated IPs/CIDRs in `wp-config.php`); the last chain value (closest
@@ -228,7 +231,9 @@ wp option update cosmic_cache_settings '{"enabled":true,"ttl":7200}' --format=js
 ## Hooks
 
 Filters:
-- `cosmic_cache_is_cacheable` — override the hot-path bypass decision.
+- `cosmic_cache_is_cacheable` — override the capture-path bypass decision (receives the native decision and settings).
+- `cosmic_cache_purge_path_limit` / `cosmic_cache_purge_query_limit` — tune purge pagination bounds.
+- `cosmic_cache_preload_sitemap_max_documents` / `cosmic_cache_preload_fallback_max_documents` — tune preloader discovery bounds.
 - `cosmic_cache_html_stage_{cleanup,combine,criticalcss,minify,defer,lazyload,cdn}`
   and `cosmic_cache_html` — HTML pipeline stages (fixed order).
 - `cosmic_cache_purge_urls` — adjust URLs purged for a given event.
@@ -244,6 +249,7 @@ Actions:
 - `cosmic_cache_purged_all` / `cosmic_cache_purged_urls` — after purge operations.
 - `cosmic_cache_cleanup` — daily cron for TTL-based file cleanup.
 - `cosmic_cache_preload` — scheduled preload run (when enabled).
+- `cosmic_cache_preload_drain` — single-event drain for a pending preload queue.
 
 Integrations ship for WooCommerce, Elementor, and WPML (conditional on the
 plugin being active; e.g. WooCommerce cart pages bypass the cache, Elementor

@@ -200,7 +200,7 @@ Two layers, kept intentionally separate:
 **Hot-path (drop-in, no WP) — URI/regex only.**
 - Method is not `GET`/`HEAD`.
 - `$_GET` contains a parameter not on the whitelist (default whitelist: `p`, `page_id`, `page`, `cat`, `tag`, `author`, `m`, `year`, `monthnum`, `day`, `w`, `cpage`, `orderby`, `order`, `paged`, `utm_source`, `utm_medium`, `utm_campaign`, `utm_term`, `utm_content`, `gclid`, `fbclid`, `ref`, `mc_cid`) and not on `cache_whitelist_query`. Note: `s` (search), `preview`, and `feed` are deliberately **not** whitelisted — they bypass.
-- `$_GET` contains any param in `bypass_query`, or a `_wpnonce` parameter.
+- `$_GET` contains any param in `bypass_query`, a `_wpnonce` parameter, or any non-scalar (array/object) query value (bypassed rather than mis-keyed).
 - Any `$_COOKIE` name matches `exclude_cookies` (defaults cover `wordpress_logged_in_*`, `comment_author_*`, `wp_woocommerce_session_*`; stored values extend the list). The `wordpress_logged_in_*` rule only applies when `cache_logged_in` is false; when `cache_logged_in` is true that cookie moves to the vary key instead (see 7.3).
 - Path matches `exclude_urls`; UA matches `bypass_user_agents`.
 - Path is `wp-admin`, `wp-login.php`, `wp-json`, `robots.txt`, `/feed/` (or any URL with a `feed` query param), or post preview.
@@ -213,16 +213,16 @@ Two layers, kept intentionally separate:
 - `post_password_required()` (password-protected posts).
 - Request is a POST or contains a nonce submission.
 
-All rules can be overridden via `cosmic_cache_is_cacheable` filter. The filter runs only on the **capture path** (WordPress is booted); the **hot path** cannot consult it because the drop-in runs before the WP API exists. As a result, the filter influences what is *stored* (and therefore what a subsequent hot-path hit may serve), never the drop-in's own serve decision. When any hot-path rule triggers, the drop-in skips serving; when any capture-path rule triggers, the page is served live and never stored.
+All rules can be overridden via `cosmic_cache_is_cacheable` filter. The filter runs only on the **capture path** (WordPress is booted) and receives the native decision (`! $bypass`) plus the resolved settings, so it can either suppress or force storing; the **hot path** cannot consult it because the drop-in runs before the WP API exists. As a result, the filter influences what is *stored* (and therefore what a subsequent hot-path hit may serve), never the drop-in's own serve decision. When any hot-path rule triggers, the drop-in skips serving; when the capture decision is a bypass, the page is served live and never stored.
 
 ### 7.3 Vary key
 
 Computed without the WP API on the hot path (regex on `$_SERVER`):
 
 - Scheme: `http` | `https`
-- Host: sanitized `HTTP_HOST`
-- Path: lowercased normalized path + whitelisted query string in canonical order (whitelisted params kept, sorted by key via `ksort`, values URL-encoded, all others dropped)
-- Variants appended as hashed suffixes: `mobile` (UA regex, gated by `cache_mobile`), plus the value of each cookie in `cache_cookies`, plus the `wordpress_logged_in_*` cookie value when `cache_logged_in` is true, plus `lang` cookie when WPML integration is active.
+- Host: sanitized `HTTP_HOST` — lowercased, userinfo stripped, DNS labels validated (`.`, `..` rejected); explicit non-default ports are kept as `_<port>` and IPv6 literals are accepted and encoded as `[2001-db8--1]` tokens so vhosts/ports never collide.
+- Path: lowercased normalized path + whitelisted query string in canonical order (whitelisted params kept, sorted by key via `ksort`, scalar values stringified, array values recursively canonicalized with sorted keys; all others dropped). Non-scalar query values bypass on the hot path before keying.
+- Variants appended as hashed suffixes: `mobile` (UA regex, gated by `cache_mobile`), plus `rawurlencode`-encoded `name=value` components for each cookie in `cache_cookies`, plus every `wordpress_logged_in_*` cookie sorted by name when `cache_logged_in` is true, plus the `lang` cookie when WPML integration is active.
 
 The default mobile UA regex is `iPhone|iPod|iPad|Android|Mobile|Opera Mini|Opera Mobi|IEMobile|Windows Phone|BlackBerry|Kindle|Silk|webOS|Fennec`.
 
@@ -249,22 +249,24 @@ The drop-in written to `wp-content/advanced-cache.php` is **self-contained**: `S
    - `Last-Modified`
    - `ETag` (sha1 of mtime+size)
    - `X-Cache: HIT`
-5. Honor `If-Modified-Since` / `If-None-Match` → reply `304` with no body.
+5. Honor RFC 9110 conditionals → reply `304` with no body: `If-None-Match` (weak/list/`*` comparison, precedence over date checks) then `If-Modified-Since` (inclusive `>=`). Expired entries remove all `.vary-*` siblings; an empty `Vary` header is never emitted.
 6. For `HEAD` requests, emit headers only (no body). Otherwise `readfile()` then `exit()`.
 
 ### 7.5 Storage (`Storage/Disk.php`)
 
-- **Atomic writes**: write to `.<name>.tmp`, then `rename()`.
+- **Atomic writes**: write to a unique temp file, then `rename()`. HTML and its precompressed variants are prepared first, then published under the cache-generation lock (old variants removed before the new HTML is renamed in) so readers never see mixed versions. Variant write/compression failures remove the stale variant and make the store return `false`.
 - **File locking**: `LOCK_EX` on write; read via `readfile` (no lock).
+- **Cache generation**: every purge advances a generation counter under an exclusive lock; the capture path snapshots it when buffering starts and `Disk::store()` discards the render if a purge happened meanwhile (prevents stale repopulation races). Generation/lock dotfiles are ignored by GC and purge walks.
 - **TTL/GC**: files carry mtime; daily cron `cosmic_cache_cleanup` deletes expired files in bounded batches (≤1000 per run; skipped entirely when `ttl = 0`).
-- **Precompression**: at store time, `gzip` → `gzencode()`; `brotli` → `brotli_compress()` when available.
+- **Precompression**: at store time, `gzip` → `gzencode()`; `brotli` → `brotli_compress()` when available. If a compression function returns `false` or the variant cannot be written, the stale `.gz`/`.br` file is removed instead of being served for the new HTML.
 
 ### 7.6 Purge (`Purger.php`)
 
 - **Full purge**: recursively delete cache root.
-- **URL purge**: remove the exact file, all `.vary-` variants, and every whitelisted-query path hash of the same URL (e.g. comment pages, paginated archives), so a single event invalidates every variant of that URL.
+- **URL purge**: remove the exact file, all `.vary-` variants (including siblings of paginated/query variants), the trailing-slash counterpart (`/foo` and `/foo/`), and every whitelisted-query path hash of the same URL (e.g. comment pages, paginated archives), so a single event invalidates every variant of that URL. Path/query pagination expansion is bounded by the `cosmic_cache_purge_path_limit` (default 10) and `cosmic_cache_purge_query_limit` (default 100) filters.
 - **Prefix purge**: delete a subtree (taxonomy archives, paged archives).
 - **Regex purge**: bounded iteration over matching paths.
+- Every purge method bumps the cache generation so in-flight renders cannot write stale files after the purge.
 
 The `purge_on_post`, `purge_on_comment`, and `purge_on_terms` settings gate their respective hook groups below.
 
@@ -272,9 +274,11 @@ Hook triggers (each filterable via `cosmic_cache_purge_urls`):
 
 - `transition_post_status` — purges both ways: leaving `publish` (publish → draft/private/etc.) so unpublishing never leaves a stale page, and entering `publish` (draft/future/pending → publish) so new and scheduled posts invalidate the listings they now appear in (scheduled posts published by WP-Cron never fire `save_post`, only the transition). `future_to_publish` / `publish_future_post` re-fire the same handler as a cron-safety net. `save_post` / `wp_trash_post` / `untrash_post` / `delete_post` / `edit_attachment` (parent post) → permalink + home + the static posts page (`page_for_posts`) + post-type archive + every taxonomy archive + author/date archives, each with its pretty (`/page/N/`) and query (`?paged=N`) pagination variants (each variant is a separate cache file). `purge_url()` additionally expands `/page/N/` + `/comment-page-N/` siblings for any purged URL, so manual/CLI purges cover pagination too. Revisions, autosaves, and non-public internal types are ignored.
 - Post and term events also purge the `/feed/` variants of the affected URLs, since feeds bypass the cache and would otherwise go stale.
-- `edit_term` / `delete_term` → term archive + home.
+- `edit_terms` / `edit_term` / `pre_delete_term` / `delete_term` → capture the old term archive before slug/parent changes or deletion, plus home.
+- `wp_insert_post_data` captures the old permalink and terms before a post update so slug/category changes purge the old URLs too.
 - `comment_post` / `wp_set_comment_status` / `trackback_post` → associated post, including its comment-paged variants (whitelisted-query path hashes such as `cpage`).
-- `wp_update_nav_menu` / `switch_theme` → full purge.
+- `wp_update_nav_menu` / `switch_theme` / `upgrader_process_complete` / user profile events (`profile_update`, `user_register`, `deleted_user`) and widget option changes (`widget_*`, `sidebars_widgets`) → full purge.
+- `edit_comment` / `delete_comment` invalidate the associated post like new comments.
 - `switch_theme`, `customize_save_after`, plugin/theme `upgrader_process_complete`, and `elementor/editor/after_save` additionally flag the pasted critical CSS snippet as possibly stale (`CriticalCSS::markStale()`, option `cosmic_cache_critical_stale`): pages are purged, but the snippet needs a human refresh. Saving a fresh snippet clears the flag and records provenance (`cosmic_cache_critical_meta`: hash/time/theme/version) shown in the Optimization tab; saving an empty snippet clears the provenance instead. An admin notice nags only while the feature is in use. Nothing is ever auto-disabled (fail-open).
 - `update_option` of `siteurl`, `home`, or permalink structure → full purge. Reading-settings moves (`show_on_front`, `page_on_front`, `page_for_posts`, `sticky_posts`) → full purge. `customize_save_after` → full purge (unlike `switch_theme` it previously never purged).
 - Integration events (WooCommerce product save → product + shop page; Elementor CSS regen → full purge).
@@ -283,10 +287,12 @@ Purges within one request are **deferred to `shutdown`** and de-duplicated to av
 
 ### 7.7 Preloader (`Preloader.php`)
 
-- Crawls the configured sitemap, or falls back to homepage + linked URLs, via `wp_remote_get`. The fallback crawl is bounded (max depth 2, max 500 URLs per run) so it stays deterministic on large sites.
+- Crawls the configured sitemap, or falls back to homepage + linked URLs, via `wp_remote_get`. Sitemap indexes are explored breadth-first with per-document depth (up to depth 3, `cosmic_cache_preload_sitemap_max_documents` default 200) and `.xml.gz` support; every child sitemap of an index is visited. The fallback crawl follows links up to depth 2 even when the homepage is already fresh, bounded by `max_urls` and `cosmic_cache_preload_fallback_max_documents` (default 20) with visited-URL deduplication.
 - Requests carry a `COSMIC` header/flag so the capture path stores the page without re-running the preloader.
-- Concurrency ≤ 4; respects `robots.txt`; skips files already fresh.
-- Scheduled via WP cron at `preload_interval`; manual trigger from the admin Tools tab and WP-CLI.
+- Concurrency ≤ 4; respects `robots.txt` (multi-`User-agent` groups, empty specific group fallback to `*`, `*`/`$` wildcard rules, longest-match Allow/Disallow precedence); skips files already fresh.
+- Ineligible queue URLs are marked done and dropped so discovery never stalls. Queue TTL scales with `preload_interval` (at least 12h, up to 7 days).
+- Overlap protection uses an atomic non-blocking `flock` on `<cache root>/.preload.lock` (with transient fallback when unwritable); pending queues schedule a dedicated `cosmic_cache_preload_drain` single event independent of the recurring preload event.
+- Scheduled via WP cron at `preload_interval` (schedule registered before planning and rescheduled when the interval changes); manual trigger from the admin Tools tab and WP-CLI.
 
 ---
 
@@ -430,7 +436,9 @@ Requires WP-CLI ≥ 2.0; graceful no-op when WP-CLI is absent.
 Filters:
 
 - `cosmic_cache_settings` — full settings array.
-- `cosmic_cache_is_cacheable` — override the bypass decision.
+- `cosmic_cache_is_cacheable` — override the capture-path bypass decision (receives native decision + settings).
+- `cosmic_cache_purge_path_limit` / `cosmic_cache_purge_query_limit` — tune purge pagination bounds.
+- `cosmic_cache_preload_sitemap_max_documents` / `cosmic_cache_preload_fallback_max_documents` — tune preloader discovery bounds.
 - `cosmic_cache_vary_key` — override the computed vary key.
 - `cosmic_cache_purge_urls` — extend URLs purged on a given event.
 - `cosmic_cache_html` — post-process final HTML before store.

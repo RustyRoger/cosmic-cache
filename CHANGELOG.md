@@ -33,6 +33,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Page cache serving and HTTP semantics** (PC-13, PC-25, PC-26, PC-27):
+  `deflate` is no longer treated as a gzip alias, q-values and encoding aliases
+  are negotiated correctly, `expire_variants()` removes all `.vary-*` siblings,
+  conditional requests implement RFC 9110 weak/list/`*` `If-None-Match`,
+  `If-None-Match` precedence over `If-Modified-Since` and inclusive IMS
+  comparison, and an empty `Vary:` header is no longer emitted.
+- **Page cache keys, purge and invalidation** (PC-4, PC-9, PC-10, PC-12, PC-17,
+  PC-19, PC-20, PC-22, PC-24): array query values are either canonicalized in
+  the key or bypassed on the hot path instead of colliding; cookie/login vary
+  components are encoded canonically and logged-in cookies are selected
+  deterministically; host keys keep explicit ports and accept IPv6 literals;
+  purge normalizes trailing slashes, removes `.vary-*` siblings of pagination
+  and query variants, captures old permalinks and term archives before
+  slug/taxonomy changes or deletion, adds hooks for upgrader, user profiles,
+  widget options and comment edits/deletion, and exposes filterable pagination
+  limits; `cosmic_cache_is_cacheable` receives the native capture decision and
+  can override it.
+- **Page cache storage and preloader** (PC-3, PC-11, PC-14, PC-15, PC-16,
+  PC-23, PC-28): `Disk::store()` validates compression results and removes
+  stale variants on failure; variant publication is coherent and guarded by a
+  generation counter so in-flight renders cannot repopulate a purged entry;
+  the preloader drops ineligible URLs from the queue, explores all nested
+  sitemaps breadth-first, parses multi-agent robots groups, empty specific
+  groups and `*`/`$` wildcards, uses an atomic `flock` lock, a dedicated drain
+  cron event and an interval-aware queue TTL, and the fallback crawl follows
+  links up to depth 2 even when the homepage is already fresh.
+
 - **Object-cache lifecycle and detection** (OC-7, OC-9/QA-5/QA-12/LC-12,
   OC-10, OC-12/SEC-5, OC-13): regeneration flushes the selected backend's
   current/legacy prefixes (APCu included, Redis untouched for APCu); deactivate
