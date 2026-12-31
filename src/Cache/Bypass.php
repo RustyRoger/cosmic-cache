@@ -36,6 +36,12 @@ final class Bypass {
 		foreach ( $query as $key => $value ) {
 			$key = (string) $key;
 
+			// Array/object query values (e.g. ?p[]=1) are not representable in
+			// the cache key: bypass rather than colliding with a scalar page (PC-12).
+			if ( ! is_scalar( $value ) ) {
+				return true;
+			}
+
 			if ( '_wpnonce' === $key ) {
 				return true;
 			}
@@ -139,65 +145,68 @@ final class Bypass {
 	 * @return bool
 	 */
 	public static function shouldBypassCapture( array $settings ): bool {
+		$bypass = false;
+
 		if ( empty( $settings['cache_logged_in'] ) && function_exists( 'is_user_logged_in' ) && is_user_logged_in() ) {
-			return true;
+			$bypass = true;
 		}
 
 		if ( function_exists( 'is_admin' ) && is_admin() ) {
-			return true;
+			$bypass = true;
 		}
 		if ( function_exists( 'is_feed' ) && is_feed() ) {
-			return true;
+			$bypass = true;
 		}
 		if ( function_exists( 'is_robots' ) && is_robots() ) {
-			return true;
+			$bypass = true;
 		}
 		if ( function_exists( 'is_404' ) && is_404() ) {
-			return true;
+			$bypass = true;
 		}
 		if ( function_exists( 'is_search' ) && is_search() ) {
-			return true;
+			$bypass = true;
 		}
 		if ( function_exists( 'is_trackback' ) && is_trackback() ) {
-			return true;
+			$bypass = true;
 		}
 		if ( function_exists( 'is_preview' ) && is_preview() ) {
-			return true;
+			$bypass = true;
 		}
 
 		// REST.
 		if ( defined( 'REST_REQUEST' ) && REST_REQUEST ) {
-			return true;
+			$bypass = true;
 		}
 
 		if ( function_exists( 'post_password_required' ) && post_password_required() ) {
-			return true;
+			$bypass = true;
 		}
 
 		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( (string) $_SERVER['REQUEST_METHOD'] ) : 'GET';
 		if ( 'GET' !== $method && 'HEAD' !== $method ) {
-			return true;
+			$bypass = true;
 		}
 
 		if ( ! empty( $_POST['_wpnonce'] ) ) {
-			return true;
+			$bypass = true;
 		}
 
 		// Non-200 responses (redirect/404/error) are never stored.
 		if ( function_exists( 'http_response_code' ) ) {
 			$code = http_response_code();
 			if ( false !== $code && 200 !== (int) $code ) {
-				return true;
+				$bypass = true;
 			}
 		}
 
-		// Allow override via filter (capture path only).
+		// The filter runs only on the capture path (WordPress is booted) and
+		// receives the native decision so it can override either way (PC-22).
 		if ( has_filter( 'cosmic_cache_is_cacheable' ) ) {
-			$cacheable = apply_filters( 'cosmic_cache_is_cacheable', true, $settings );
+			$cacheable = (bool) apply_filters( 'cosmic_cache_is_cacheable', ! $bypass, $settings );
 			return ! $cacheable;
 		}
 
-		return false;
+		return $bypass;
 	}
 
 	/**

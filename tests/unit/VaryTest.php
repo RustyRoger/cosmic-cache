@@ -100,10 +100,63 @@ class VaryTest extends TestCase {
 		$this->assertStringStartsWith( '.vary-', $suffix );
 	}
 
-	public function test_sanitize_host_strips_port_and_userinfo(): void {
-		$this->assertSame( 'example.com', Vary::sanitizeHost( 'Example.COM:8080' ) );
+	public function test_sanitize_host_keeps_port_and_strips_userinfo(): void {
+		$this->assertSame( 'example.com_8080', Vary::sanitizeHost( 'Example.COM:8080' ) );
 		$this->assertSame( 'example.com', Vary::sanitizeHost( 'user:pass@example.com' ) );
 		$this->assertSame( '', Vary::sanitizeHost( 'bad host!' ) );
+		$this->assertSame( '', Vary::sanitizeHost( 'example.com:99999' ) );
+	}
+
+	public function test_sanitize_host_accepts_ipv6_literals_with_port(): void {
+		$this->assertSame( '[2001-db8--1]_8080', Vary::sanitizeHost( '[2001:DB8::1]:8080' ) );
+		$this->assertSame( '[2001-db8--1]', Vary::sanitizeHost( '2001:db8::1' ) );
+		$this->assertSame( '', Vary::sanitizeHost( '[2001:db8::1]:bad' ) );
+	}
+
+	public function test_hash_key_array_query_is_distinct_and_canonical(): void {
+		$settings = $this->settings( array( 'cache_whitelist_query' => array( 'p' ) ) );
+		$empty    = Vary::hashKey( $settings, $this->env() );
+		$array    = Vary::hashKey( $settings, $this->env( array( 'query' => array( 'p' => array( '1' ) ) ) ) );
+		$this->assertNotSame( $empty, $array );
+
+		$a = Vary::hashKey( $settings, $this->env( array( 'query' => array( 'p' => array( 'b' => '2', 'a' => '1' ) ) ) ) );
+		$b = Vary::hashKey( $settings, $this->env( array( 'query' => array( 'p' => array( 'a' => '1', 'b' => '2' ) ) ) ) );
+		$this->assertSame( $a, $b );
+	}
+
+	public function test_vary_suffix_cookie_delimiters_cannot_collide(): void {
+		$settings = $this->settings( array( 'cache_cookies' => array( 'a', 'b' ) ) );
+		$one      = Vary::varySuffix( $settings, $this->env( array( 'cookies' => array( 'a' => 'x|b=y' ) ) ) );
+		$two      = Vary::varySuffix( $settings, $this->env( array( 'cookies' => array( 'a' => 'x', 'b' => 'y' ) ) ) );
+		$this->assertNotSame( $one, $two );
+	}
+
+	public function test_vary_suffix_logged_in_uses_all_matching_cookies_deterministically(): void {
+		$settings = $this->settings( array( 'cache_logged_in' => true ) );
+		$a        = Vary::varySuffix(
+			$settings,
+			$this->env(
+				array(
+					'cookies' => array(
+						'wordpress_logged_in_b' => 'second',
+						'wordpress_logged_in_a' => 'first',
+					),
+				)
+			)
+		);
+		$b        = Vary::varySuffix(
+			$settings,
+			$this->env(
+				array(
+					'cookies' => array(
+						'wordpress_logged_in_a' => 'first',
+						'wordpress_logged_in_b' => 'second',
+					),
+				)
+			)
+		);
+		$this->assertSame( $a, $b );
+		$this->assertNotSame( $a, Vary::varySuffix( $settings, $this->env( array( 'cookies' => array( 'wordpress_logged_in_a' => 'first' ) ) ) ) );
 	}
 
 	public function test_sanitize_host_rejects_dot_traversal_labels(): void {

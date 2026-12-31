@@ -57,6 +57,28 @@ final class Purger {
 		add_action( 'switch_theme', array( CriticalCSS::class, 'markStale' ) );
 		add_action( 'customize_save_after', array( CriticalCSS::class, 'markStale' ) );
 		add_action( 'upgrader_process_complete', array( CriticalCSS::class, 'onUpgrader' ), 10, 2 );
+		add_action( 'upgrader_process_complete', array( $this, 'on_upgrader_process_complete' ), 10, 2 );
+
+		// User profiles affect author archives, bylines and listings (PC-9).
+		add_action( 'profile_update', array( $this, 'on_user_change' ), 10, 2 );
+		add_action( 'user_register', array( $this, 'on_user_change' ) );
+		add_action( 'deleted_user', array( $this, 'on_user_change' ) );
+
+		// Widget changes are stored in options outside the Customizer (PC-9).
+		add_action( 'updated_option', array( $this, 'on_option_change' ), 10, 3 );
+		add_action( 'added_option', array( $this, 'on_option_change' ), 10, 2 );
+		add_action( 'deleted_option', array( $this, 'on_option_change' ) );
+
+		// Comment edits/deletions must invalidate the post like new comments.
+		add_action( 'edit_comment', array( $this, 'on_comment_change' ) );
+		add_action( 'delete_comment', array( $this, 'on_comment_change' ) );
+
+		// Capture old term archives before slug/parent updates or deletion (PC-10).
+		add_action( 'edit_terms', array( $this, 'on_before_term_update' ), 10, 2 );
+		add_action( 'pre_delete_term', array( $this, 'on_before_term_delete' ), 10, 2 );
+
+		// Capture old permalink/terms before a post update (PC-10).
+		add_filter( 'wp_insert_post_data', array( $this, 'on_before_post_update' ), 10, 2 );
 
 		add_action( 'update_option_siteurl', array( $this, 'purge_all' ) );
 		add_action( 'update_option_home', array( $this, 'purge_all' ) );
@@ -241,50 +263,96 @@ final class Purger {
 
 		$blog_id = Vary::blogId( $settings, (string) $env['host'] );
 
-		$files   = array();
-		$root    = Vary::cacheRoot();
+		$files = array();
+		$root  = Vary::cacheRoot();
 		if ( '' === $root || ! Vary::cacheRootIsSafe() ) {
 			return 0;
 		}
-		$dir     = $root . '/' . $env['scheme'] . '/' . $env['host'] . ( $blog_id ? '/' . $blog_id : '' );
 
-		// 1. Exact URL + base URL (no query).
-		foreach ( array( $env, $this->strip_query( $env ) ) as $candidate ) {
-			$file = Vary::resolveFile( $settings, $candidate, $blog_id );
-			if ( '' !== $file ) {
-				$files[ $file ] = true;
+		foreach ( $this->path_candidates( $env ) as $path_env ) {
+			// 1. Exact URL + base URL (no query).
+			foreach ( array( $path_env, $this->strip_query( $path_env ) ) as $candidate ) {
+				$file = Vary::resolveFile( $settings, $candidate, $blog_id );
+				if ( '' !== $file ) {
+					$files[ $file ] = true;
+				}
 			}
+
+			// 2. Whitelisted-query hashes: bounded pagination / comment ranges
+			// so a single event invalidates paged + cpage variants.
+			$files += $this->query_variants( $settings, $path_env, $blog_id );
+
+			// 2b. Pretty-permalink pagination siblings (/page/N/,
+			// /comment-page-N/): each page is a separate file on disk.
+			$files += $this->path_variants( $settings, $path_env, $blog_id );
 		}
-
-		// 2. Whitelisted-query hashes: bounded pagination / comment ranges so a
-		// single event invalidates paged + cpage variants of the same URL.
-		$files += $this->query_variants( $settings, $env, $blog_id );
-
-		// 2b. Pretty-permalink pagination siblings (/page/N/, /comment-page-N/):
-		// with pretty permalinks each page is a separate path (separate file),
-		// so purging the base URL must also clear them.
-		$files += $this->path_variants( $settings, $env, $blog_id );
 
 		$count = 0;
 		foreach ( array_keys( $files ) as $file ) {
-			if ( ! is_file( $file ) && ! is_file( $file . '.gz' ) && ! is_file( $file . '.br' ) ) {
-				continue;
-			}
-			// Also remove any .vary-* siblings (list on disk, not just computed).
-			$this->delete_file( $file );
-			++$count;
-		}
-
-		// 3. On-disk vary siblings for the exact hash.
-		if ( is_dir( $dir ) ) {
-			$base_hash = sha1( Vary::hashKey( $settings, $env ) );
-			foreach ( glob( $dir . '/' . $base_hash . '.vary-*.html*' ) ?: array() as $sibling ) {
-				@unlink( $sibling );
-				++$count;
-			}
+			$count += $this->delete_with_variants( $file );
 		}
 
 		return $count;
+	}
+
+	/**
+	 * Same-env path candidates: the requested path plus its trailing-slash
+	 * counterpart (except the homepage `/`), so `/foo` and `/foo/` purge the
+	 * same cache entries (PC-19).
+	 *
+	 * @param array<string,mixed> $env
+	 * @return array<int,array<string,mixed>>
+	 */
+	private function path_candidates( array $env ): array {
+		$paths = array( (string) ( $env['path'] ?? '/' ) );
+		$path  = $paths[0];
+		if ( '/' !== $path && '' !== $path ) {
+			$alt = '/' === substr( $path, -1 ) ? rtrim( $path, '/' ) : $path . '/';
+			if ( '' !== $alt && $alt !== $path ) {
+				$paths[] = $alt;
+			}
+		}
+
+		$out = array();
+		foreach ( $paths as $candidate_path ) {
+			$candidate          = $env;
+			$candidate['path']  = $candidate_path;
+			$out[]              = $candidate;
+		}
+		return $out;
+	}
+
+	/**
+	 * Delete a base cache file plus its precompressed and `.vary-*` siblings
+	 * (PC-4). Works for every pagination/query variant candidate too.
+	 *
+	 * @param string $file Base `.html` cache path.
+	 * @return int Files removed.
+	 */
+	private function delete_with_variants( string $file ): int {
+		$removed = 0;
+		$dir     = dirname( $file );
+
+		if ( preg_match( '/^([0-9a-f]{40})\.html$/', basename( $file ), $m ) && is_dir( $dir ) ) {
+			$siblings = glob( $dir . '/' . $m[1] . '.vary-*.html*' );
+			if ( is_array( $siblings ) ) {
+				foreach ( $siblings as $sibling ) {
+					if ( is_file( $sibling ) ) {
+						@unlink( $sibling );
+						++$removed;
+					}
+				}
+			}
+		}
+
+		foreach ( array( $file, $file . '.gz', $file . '.br' ) as $candidate ) {
+			if ( is_file( $candidate ) ) {
+				@unlink( $candidate );
+				++$removed;
+			}
+		}
+
+		return $removed;
 	}
 
 	/**
@@ -566,7 +634,122 @@ final class Purger {
 		if ( empty( \CosmicCache\Config::runtime()['purge_on_terms'] ) ) {
 			return;
 		}
+		if ( is_object( $deleted_term ) && function_exists( 'get_term_link' ) ) {
+			$link = get_term_link( $deleted_term, (string) $taxonomy );
+			if ( $link && ! is_wp_error( $link ) ) {
+				$this->queue_term_link( (string) $link );
+				return;
+			}
+		}
 		$this->queue_term_urls( $term_id, $taxonomy );
+	}
+
+	/**
+	 * Capture the old term archive before an update changes its slug/parent.
+	 *
+	 * @param int    $term_id
+	 * @param string $taxonomy
+	 * @return void
+	 */
+	public function on_before_term_update( $term_id, $taxonomy ): void {
+		if ( empty( \CosmicCache\Config::runtime()['purge_on_terms'] ) ) {
+			return;
+		}
+		if ( ! function_exists( 'get_term' ) || ! function_exists( 'get_term_link' ) ) {
+			return;
+		}
+		$term = get_term( (int) $term_id, (string) $taxonomy );
+		if ( ! is_object( $term ) || is_wp_error( $term ) ) {
+			return;
+		}
+		$link = get_term_link( $term, (string) $taxonomy );
+		if ( $link && ! is_wp_error( $link ) ) {
+			$this->queue_term_link( (string) $link );
+		}
+	}
+
+	/**
+	 * Capture the archive link of a term right before deletion.
+	 *
+	 * @param mixed  $term_or_id Term ID or object as passed by WP.
+	 * @param string $taxonomy
+	 * @return void
+	 */
+	public function on_before_term_delete( $term_or_id, $taxonomy ): void {
+		if ( empty( \CosmicCache\Config::runtime()['purge_on_terms'] ) ) {
+			return;
+		}
+		$term_id = is_object( $term_or_id ) ? (int) ( $term_or_id->term_id ?? 0 ) : (int) $term_or_id;
+		if ( $term_id <= 0 || ! function_exists( 'get_term_link' ) ) {
+			return;
+		}
+		$link = get_term_link( $term_id, (string) $taxonomy );
+		if ( $link && ! is_wp_error( $link ) ) {
+			$this->queue_term_link( (string) $link );
+		}
+	}
+
+	/**
+	 * Capture old permalink + terms before a published post is updated so a
+	 * slug/category change never leaves stale old URLs (PC-10).
+	 *
+	 * @param array<string,mixed> $data    Filtered post data.
+	 * @param array<string,mixed> $postarr Raw post array.
+	 * @return array<string,mixed>
+	 */
+	public function on_before_post_update( $data, $postarr = array() ) {
+		if ( empty( \CosmicCache\Config::runtime()['purge_on_post'] ) || ! is_array( $postarr ) ) {
+			return $data;
+		}
+		if ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) {
+			return $data;
+		}
+		$post_id = isset( $postarr['ID'] ) ? (int) $postarr['ID'] : 0;
+		if ( $post_id <= 0 || ! $this->is_purgeable( $post_id ) ) {
+			return $data;
+		}
+		if ( function_exists( 'get_post_status' ) && 'publish' !== get_post_status( $post_id ) ) {
+			return $data;
+		}
+		$this->queue_post_urls( $post_id );
+		return $data;
+	}
+
+	/**
+	 * Full purge after plugin/theme/core updates (PC-9).
+	 *
+	 * @param mixed $upgrader_object
+	 * @param array $options
+	 * @return void
+	 */
+	public function on_upgrader_process_complete( $upgrader_object = null, $options = array() ): void {
+		$this->purge_all();
+	}
+
+	/**
+	 * User profile/account changes can alter author archives and bylines (PC-9).
+	 *
+	 * @param mixed ...$args Hook arguments (ignored).
+	 * @return void
+	 */
+	public function on_user_change( ...$args ): void {
+		$this->purge_all();
+	}
+
+	/**
+	 * Widget option changes outside the Customizer purge all listings (PC-9).
+	 *
+	 * @param mixed ...$args First argument is the option name.
+	 * @return void
+	 */
+	public function on_option_change( ...$args ): void {
+		$option = isset( $args[0] ) ? $args[0] : '';
+		if ( ! is_string( $option ) || '' === $option ) {
+			return;
+		}
+		if ( 'sidebars_widgets' === $option || 0 === strpos( $option, 'widget_' ) ) {
+			$this->purge_all();
+		}
 	}
 
 	/**
@@ -761,8 +944,10 @@ final class Purger {
 	private function archive_variants( string $url ): array {
 		$variants = array( $url );
 		$base     = rtrim( $url, '/' );
-		for ( $i = 2; $i <= 10; $i++ ) {
+		for ( $i = 2, $path_limit = $this->path_pagination_limit(); $i <= $path_limit; $i++ ) {
 			$variants[] = $base . '/page/' . $i . '/';
+		}
+		for ( $i = 2, $query_limit = $this->query_pagination_limit(); $i <= $query_limit; $i++ ) {
 			if ( function_exists( 'add_query_arg' ) ) {
 				$variants[] = add_query_arg( 'paged', (string) $i, $url );
 			} else {
@@ -770,6 +955,26 @@ final class Purger {
 			}
 		}
 		return $variants;
+	}
+
+	/**
+	 * Bound for pretty-permalink pagination siblings. Filterable for sites
+	 * with very deep archives (PC-24).
+	 *
+	 * @return int
+	 */
+	private function path_pagination_limit(): int {
+		return max( 1, (int) apply_filters( 'cosmic_cache_purge_path_limit', 10 ) );
+	}
+
+	/**
+	 * Bound for query pagination/comment variants. Filterable for deep
+	 * archives (PC-24).
+	 *
+	 * @return int
+	 */
+	private function query_pagination_limit(): int {
+		return max( 1, (int) apply_filters( 'cosmic_cache_purge_query_limit', 100 ) );
 	}
 
 	/**
@@ -784,7 +989,20 @@ final class Purger {
 		if ( ! $link || is_wp_error( $link ) ) {
 			return;
 		}
-		$urls = array( (string) $link, (string) $link . 'feed/', home_url( '/' ) );
+		$this->queue_term_link( (string) $link );
+	}
+
+	/**
+	 * Queue one term archive link with its feed and the homepage.
+	 *
+	 * @param string $link
+	 * @return void
+	 */
+	private function queue_term_link( string $link ): void {
+		$urls = array( $link, $link . 'feed/' );
+		if ( function_exists( 'home_url' ) ) {
+			$urls[] = home_url( '/' );
+		}
 		self::queue( 'url', $urls );
 	}
 
@@ -815,7 +1033,11 @@ final class Purger {
 			return null;
 		}
 
-		$host = Vary::sanitizeHost( (string) $parts['host'] );
+		$host = (string) $parts['host'];
+		if ( isset( $parts['port'] ) ) {
+			$host .= ':' . (int) $parts['port'];
+		}
+		$host = Vary::sanitizeHost( $host );
 		if ( '' === $host ) {
 			return null;
 		}
@@ -874,9 +1096,9 @@ final class Purger {
 			return $files;
 		}
 
-		// Bounded range (2..10) mirrors archive_variants(): deterministic and
-		// cheap, covering every listing a single publish can shift.
-		for ( $i = 2; $i <= 10; $i++ ) {
+		// Bounded range mirrors archive_variants(): deterministic and cheap,
+		// covering every listing a single publish can shift (filterable, PC-24).
+		for ( $i = 2, $limit = $this->path_pagination_limit(); $i <= $limit; $i++ ) {
 			foreach ( array( $base . '/page/' . $i . '/', $base . '/comment-page-' . $i . '/' ) as $path ) {
 				$candidate          = $env;
 				$candidate['path']  = $path;
@@ -909,9 +1131,9 @@ final class Purger {
 			if ( ! in_array( $param, $whitelist, true ) ) {
 				continue;
 			}
-			// Bounded range: 2..100 keeps this deterministic and cheap.
+			// Bounded range keeps this deterministic and cheap (filterable, PC-24).
 			$base_query = is_array( $env['query'] ?? null ) ? $env['query'] : array();
-			for ( $i = 2; $i <= 100; $i++ ) {
+			for ( $i = 2, $limit = $this->query_pagination_limit(); $i <= $limit; $i++ ) {
 				$candidate          = $env;
 				$candidate['query'] = $base_query;
 				$candidate['query'][ $param ] = (string) $i;

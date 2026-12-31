@@ -8,6 +8,12 @@
 namespace { // phpcs:ignore
 	if ( ! function_exists( 'get_permalink' ) ) {
 		function get_permalink( $id ) {
+			if ( is_object( $id ) ) {
+				$id = $id->ID ?? 0;
+			}
+			if ( isset( $GLOBALS['cosmic_test_wp']['permalinks'][ (int) $id ] ) ) {
+				return $GLOBALS['cosmic_test_wp']['permalinks'][ (int) $id ];
+			}
 			if ( 7 === (int) $id ) {
 				return 'https://example.com/articoli/';
 			}
@@ -20,6 +26,9 @@ namespace { // phpcs:ignore
 
 	if ( ! function_exists( 'get_the_terms' ) ) {
 		function get_the_terms( $id, $taxonomy ) {
+			if ( isset( $GLOBALS['cosmic_test_wp']['terms'][ $taxonomy ] ) ) {
+				return $GLOBALS['cosmic_test_wp']['terms'][ $taxonomy ];
+			}
 			if ( 'post_tag' === $taxonomy ) {
 				// Tags are covered via get_the_tags() below.
 				return false;
@@ -40,6 +49,9 @@ namespace { // phpcs:ignore
 	if ( ! function_exists( 'get_term_link' ) ) {
 		function get_term_link( $term, $taxonomy = '' ) {
 			$slug = is_object( $term ) && isset( $term->slug ) ? $term->slug : 'uncategorized';
+			if ( isset( $GLOBALS['cosmic_test_wp']['term_links'][ $slug ] ) ) {
+				return $GLOBALS['cosmic_test_wp']['term_links'][ $slug ];
+			}
 			if ( 'news' === $slug ) {
 				return 'https://example.com/tag/news/';
 			}
@@ -158,6 +170,18 @@ namespace { // phpcs:ignore
 				return 'https://example.com/bottles/';
 			}
 			return false;
+		}
+	}
+
+	if ( ! function_exists( 'get_term' ) ) {
+		function get_term( $term_id, $taxonomy = '' ) {
+			if ( isset( $GLOBALS['cosmic_test_wp']['term_objects'][ (int) $term_id ] ) ) {
+				return $GLOBALS['cosmic_test_wp']['term_objects'][ (int) $term_id ];
+			}
+			$term          = new \stdClass();
+			$term->term_id = (int) $term_id;
+			$term->slug    = 'uncategorized';
+			return $term;
 		}
 	}
 
@@ -509,6 +533,182 @@ class PurgerTest extends TestCase {
 		$purger->on_edit_attachment( 99 );
 
 		$this->assertContains( 'https://example.com/hello-world/', $this->queued_urls() );
+	}
+	public function test_purge_url_removes_vary_siblings_of_pagination_variants(): void {
+		$base     = sha1( 'https://example.com/articoli/' );
+		$page2    = sha1( 'https://example.com/articoli/page/2/' );
+		$paged3   = sha1( 'https://example.com/articoli/?paged=3' );
+		$vary     = '.vary-' . sha1( 'mobile' ) . '.html';
+		$vary_gz  = $vary . '.gz';
+
+		file_put_contents( $this->root . '/' . $base . $vary, 'base-mobile' );
+		file_put_contents( $this->root . '/' . $page2 . $vary, 'page2-mobile' );
+		file_put_contents( $this->root . '/' . $page2 . $vary_gz, 'page2-mobile-gz' );
+		file_put_contents( $this->root . '/' . $paged3 . $vary, 'paged3-mobile' );
+
+		$purger = new Purger();
+		$purger->purge_urls( array( 'https://example.com/articoli/' ), $this->settings() );
+
+		foreach ( array( $base . $vary, $page2 . $vary, $page2 . $vary_gz, $paged3 . $vary ) as $sibling ) {
+			$this->assertFileDoesNotExist( $this->root . '/' . $sibling );
+		}
+	}
+
+	public function test_purge_url_normalizes_trailing_slash(): void {
+		$with    = sha1( 'https://example.com/foo/' );
+		$without = sha1( 'https://example.com/foo' );
+		$paged   = sha1( 'https://example.com/foo/page/2/' );
+
+		file_put_contents( $this->path( $with ), 'a' );
+		file_put_contents( $this->path( $without ), 'b' );
+		file_put_contents( $this->path( $paged ), 'c' );
+
+		$purger = new Purger();
+		$purger->purge_urls( array( 'https://example.com/foo' ), $this->settings() );
+
+		$this->assertFileDoesNotExist( $this->path( $with ) );
+		$this->assertFileDoesNotExist( $this->path( $without ) );
+		$this->assertFileDoesNotExist( $this->path( $paged ) );
+
+		file_put_contents( $this->path( $without ), 'b' );
+		$purger->purge_urls( array( 'https://example.com/foo/' ), $this->settings() );
+		$this->assertFileDoesNotExist( $this->path( $without ) );
+	}
+
+	public function test_purge_url_supports_host_port_and_ipv6(): void {
+		$settings = $this->settings();
+		$env      = static function ( string $host, string $path ) use ( $settings ): array {
+			return array(
+				'scheme'  => 'https',
+				'host'    => $host,
+				'path'    => $path,
+				'method'  => 'GET',
+				'ua'      => '',
+				'query'   => array(),
+				'cookies' => array(),
+			);
+		};
+
+		$port_file = Vary::resolveFile( $settings, $env( 'example.com_8443', '/foo/' ), 0 );
+		$ipv6_file = Vary::resolveFile( $settings, $env( '[2001-db8--1]_8443', '/foo/' ), 0 );
+		@mkdir( dirname( $port_file ), 0755, true );
+		@mkdir( dirname( $ipv6_file ), 0755, true );
+		file_put_contents( $port_file, 'port' );
+		file_put_contents( $ipv6_file, 'ipv6' );
+
+		$purger = new Purger();
+		$purger->purge_urls( array( 'https://example.com:8443/foo/' ), $settings );
+		$this->assertFileDoesNotExist( $port_file );
+
+		$purger->purge_urls( array( 'https://[2001:db8::1]:8443/foo/' ), $settings );
+		$this->assertFileDoesNotExist( $ipv6_file );
+	}
+
+	public function test_register_hooks_includes_missing_invalidation_events(): void {
+		GLOBALS_actions_clear();
+		$purger = new Purger();
+		$purger->register_hooks();
+		$store = \GLOBALS_actions_store();
+
+		foreach ( array( 'upgrader_process_complete', 'profile_update', 'user_register', 'deleted_user', 'updated_option', 'added_option', 'deleted_option', 'edit_comment', 'delete_comment', 'edit_terms', 'pre_delete_term' ) as $hook ) {
+			$this->assertArrayHasKey( $hook, $store, "missing hook {$hook}" );
+		}
+		$this->assertTrue( has_filter( 'wp_insert_post_data' ) );
+	}
+
+	public function test_upgrader_user_and_widget_changes_purge_all(): void {
+		$purger = new Purger();
+
+		file_put_contents( $this->path( 'a' ), 'x' );
+		$purger->on_upgrader_process_complete();
+		$this->assertFileDoesNotExist( $this->path( 'a' ) );
+
+		file_put_contents( $this->path( 'b' ), 'x' );
+		$purger->on_user_change( 5 );
+		$this->assertFileDoesNotExist( $this->path( 'b' ) );
+
+		file_put_contents( $this->path( 'c' ), 'x' );
+		$purger->on_option_change( 'blogname', 'old', 'new' );
+		$this->assertFileExists( $this->path( 'c' ) );
+
+		$purger->on_option_change( 'widget_text', array(), array() );
+		$this->assertFileDoesNotExist( $this->path( 'c' ) );
+	}
+
+	public function test_before_post_update_queues_old_permalink_and_terms(): void {
+		$GLOBALS['cosmic_test_wp']['permalinks'][42] = 'https://example.com/old-slug/';
+
+		$purger = new Purger();
+		$purger->on_before_post_update( array(), array( 'ID' => 42 ) );
+
+		$urls = $this->queued_urls();
+		$this->assertContains( 'https://example.com/old-slug/', $urls );
+		$this->assertContains( 'https://example.com/category/uncategorized/', $urls );
+
+		$GLOBALS['cosmic_test_wp']['permalinks'][42] = 'https://example.com/new-slug/';
+		$purger->on_save_post( 42, (object) array( 'ID' => 42 ) );
+		$urls = $this->queued_urls();
+		$this->assertContains( 'https://example.com/old-slug/', $urls );
+		$this->assertContains( 'https://example.com/new-slug/', $urls );
+	}
+
+	public function test_term_slug_change_and_deletion_queue_old_archives(): void {
+		$term          = new \stdClass();
+		$term->term_id = 9;
+		$term->slug    = 'old-slug';
+		$GLOBALS['cosmic_test_wp']['term_objects'][9]     = $term;
+		$GLOBALS['cosmic_test_wp']['term_links']['old-slug'] = 'https://example.com/category/old-slug/';
+
+		$purger = new Purger();
+		$purger->on_before_term_update( 9, 'category' );
+		$this->assertContains( 'https://example.com/category/old-slug/', $this->queued_urls() );
+
+		$pending = new \ReflectionProperty( Purger::class, 'pending' );
+		$pending->setAccessible( true );
+		$pending->setValue( null, array() );
+
+		$deleted           = new \stdClass();
+		$deleted->term_id  = 9;
+		$deleted->slug     = 'old-slug';
+		$purger->on_term_delete( 9, 1, 'category', $deleted );
+		$this->assertContains( 'https://example.com/category/old-slug/', $this->queued_urls() );
+	}
+
+	public function test_pagination_limits_are_filterable(): void {
+		add_filter(
+			'cosmic_cache_purge_path_limit',
+			static function () {
+				return 12;
+			}
+		);
+		add_filter(
+			'cosmic_cache_purge_query_limit',
+			static function () {
+				return 105;
+			}
+		);
+		try {
+			$base  = sha1( 'https://example.com/articoli/' );
+			$p11   = sha1( 'https://example.com/articoli/page/11/' );
+			$p13   = sha1( 'https://example.com/articoli/page/13/' );
+			$q101  = sha1( 'https://example.com/articoli/?paged=101' );
+			$q106  = sha1( 'https://example.com/articoli/?paged=106' );
+			file_put_contents( $this->path( $base ), 'a' );
+			file_put_contents( $this->path( $p11 ), 'b' );
+			file_put_contents( $this->path( $p13 ), 'c' );
+			file_put_contents( $this->path( $q101 ), 'd' );
+			file_put_contents( $this->path( $q106 ), 'e' );
+
+			$purger = new Purger();
+			$purger->purge_urls( array( 'https://example.com/articoli/' ), $this->settings() );
+
+			$this->assertFileDoesNotExist( $this->path( $p11 ) );
+			$this->assertFileExists( $this->path( $p13 ) );
+			$this->assertFileDoesNotExist( $this->path( $q101 ) );
+			$this->assertFileExists( $this->path( $q106 ) );
+		} finally {
+			GLOBALS_filters_clear();
+		}
 	}
 }
 }

@@ -690,7 +690,11 @@ final class Preloader {
 			return null;
 		}
 
-		$host = Vary::sanitizeHost( (string) $parts['host'] );
+		$host = (string) $parts['host'];
+		if ( isset( $parts['port'] ) ) {
+			$host .= ':' . (int) $parts['port'];
+		}
+		$host = Vary::sanitizeHost( $host );
 		if ( '' === $host ) {
 			return null;
 		}

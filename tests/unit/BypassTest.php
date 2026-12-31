@@ -125,6 +125,48 @@ class BypassTest extends TestCase {
 		$this->assertFalse( Bypass::matches( 'wordpress_logged_in_*', 'comment_author_123' ) );
 	}
 
+	public function test_whitelisted_query_with_array_value_bypasses(): void {
+		$this->assertTrue(
+			Bypass::shouldBypassHotPath(
+				$this->settings(),
+				$this->env( array( 'query' => array( 'p' => array( '1' ) ) ) )
+			)
+		);
+	}
+
+	public function test_capture_filter_can_override_native_bypass(): void {
+		$settings = $this->settings();
+		$GLOBALS['cosmic_test_is_admin'] = true;
+
+		$this->assertTrue( Bypass::shouldBypassCapture( $settings ) );
+
+		$seen = null;
+		add_filter(
+			'cosmic_cache_is_cacheable',
+			static function ( $cacheable, $s ) use ( &$seen ) {
+				$seen = $cacheable;
+				return true;
+			},
+			10,
+			2
+		);
+		$this->assertFalse( Bypass::shouldBypassCapture( $settings ) );
+		$this->assertFalse( $seen );
+		GLOBALS_filters_clear();
+
+		$GLOBALS['cosmic_test_is_admin'] = false;
+		add_filter(
+			'cosmic_cache_is_cacheable',
+			static function ( $cacheable, $s ) {
+				return false;
+			},
+			10,
+			2
+		);
+		$this->assertTrue( Bypass::shouldBypassCapture( $settings ) );
+		GLOBALS_filters_clear();
+	}
+
 	public function test_clean_request_is_cacheable(): void {
 		$this->assertFalse( Bypass::shouldBypassHotPath( $this->settings(), $this->env() ) );
 	}

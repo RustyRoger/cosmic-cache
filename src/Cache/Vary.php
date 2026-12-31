@@ -134,9 +134,14 @@ final class Vary {
 	}
 
 	/**
-	 * Sanitize a host header: lowercase, strip port and user/pass. Rejects dot
-	 * path components (`.`, `..`) so a crafted Host can never escape the
-	 * per-host cache directory.
+	 * Sanitize a host header: lowercase, strip userinfo, validate DNS labels or
+	 * IPv6 literals and keep an explicit non-default port so vhosts on different
+	 * ports never collide (PC-20). Rejects dot path components (`.`, `..`) so a
+	 * crafted Host can never escape the per-host cache directory.
+	 *
+	 * Ports are encoded with `_<port>` (underscores are invalid in DNS names,
+	 * so they cannot collide with a real hostname). IPv6 literals become
+	 * `[2001-db8--1]`-style directory-safe tokens.
 	 *
 	 * @param string $host
 	 * @return string
@@ -148,18 +153,54 @@ final class Vary {
 		if ( false !== $at ) {
 			$host = substr( $host, $at + 1 );
 		}
-		// Strip port.
-		$host = preg_replace( '/:\d+$/', '', $host ) ?? $host;
-		// Keep only valid host characters.
-		if ( ! preg_match( '/^[a-z0-9.\-]+$/', $host ) ) {
+		if ( '' === $host ) {
 			return '';
 		}
-		// No leading/trailing dots and no `.`/`..` labels: both would escape
-		// $root/scheme/<host> into a parent or the root itself.
-		if ( 1 === preg_match( '/\.\./', $host ) || '.' === $host || '..' === $host ) {
+
+		$port = null;
+		if ( '[' === $host[0] ) {
+			if ( ! preg_match( '/^\[([0-9a-f:.]+)\](?::([0-9]{1,5}))?$/', $host, $m ) ) {
+				return '';
+			}
+			$packed = @inet_pton( $m[1] );
+			if ( false === $packed || 16 !== strlen( $packed ) ) {
+				return '';
+			}
+			if ( isset( $m[2] ) && '' !== $m[2] ) {
+				$port = (int) $m[2];
+			}
+			$token = '[' . str_replace( ':', '-', (string) inet_ntop( $packed ) ) . ']';
+		} elseif ( substr_count( $host, ':' ) > 1 ) {
+			// Bare IPv6 literal (HTTP_HOST normally brackets it, tolerate both).
+			$packed = @inet_pton( $host );
+			if ( false === $packed || 16 !== strlen( $packed ) ) {
+				return '';
+			}
+			$token = '[' . str_replace( ':', '-', (string) inet_ntop( $packed ) ) . ']';
+		} else {
+			if ( false !== strpos( $host, ':' ) ) {
+				list( $host, $port_str ) = explode( ':', $host, 2 );
+				if ( ! preg_match( '/^[0-9]{1,5}$/', $port_str ) ) {
+					return '';
+				}
+				$port = (int) $port_str;
+			}
+			// Keep only valid host characters.
+			if ( ! preg_match( '/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/', $host ) ) {
+				return '';
+			}
+			// No `..` labels: both would escape $root/scheme/<host>.
+			if ( false !== strpos( $host, '..' ) ) {
+				return '';
+			}
+			$token = $host;
+		}
+
+		if ( null !== $port && ( $port < 1 || $port > 65535 ) ) {
 			return '';
 		}
-		return $host;
+
+		return null !== $port ? $token . '_' . $port : $token;
 	}
 
 	/**
@@ -241,11 +282,17 @@ final class Vary {
 		$filtered  = array();
 		foreach ( (array) ( $env['query'] ?? array() ) as $key => $value ) {
 			$key = (string) $key;
-			if ( isset( $whitelist[ $key ] ) && is_scalar( $value ) ) {
+			if ( ! isset( $whitelist[ $key ] ) ) {
+				continue;
+			}
+			if ( is_scalar( $value ) ) {
 				$filtered[ $key ] = (string) $value;
+			} elseif ( is_array( $value ) ) {
+				// Keep array query values distinct (PC-12) and canonical.
+				$filtered[ $key ] = self::normalizeQueryArray( $value );
 			}
 		}
-		ksort( $filtered );
+		ksort( $filtered, SORT_STRING );
 
 		$query = '';
 		if ( $filtered ) {
@@ -253,6 +300,26 @@ final class Vary {
 		}
 
 		return $env['scheme'] . '://' . $env['host'] . $path . $query;
+	}
+
+	/**
+	 * Recursively stringify scalar values and sort keys so array query params
+	 * hash deterministically and never collapse into an empty/scalar query.
+	 *
+	 * @param array<mixed,mixed> $value
+	 * @return array<mixed,string|array<mixed,mixed>>
+	 */
+	private static function normalizeQueryArray( array $value ): array {
+		$out = array();
+		foreach ( $value as $key => $item ) {
+			if ( is_scalar( $item ) ) {
+				$out[ $key ] = (string) $item;
+			} elseif ( is_array( $item ) ) {
+				$out[ $key ] = self::normalizeQueryArray( $item );
+			}
+		}
+		ksort( $out, SORT_STRING );
+		return $out;
 	}
 
 	/**
@@ -277,15 +344,23 @@ final class Vary {
 				continue;
 			}
 			if ( isset( $cookies[ $name ] ) ) {
-				$parts[] = $name . '=' . (string) $cookies[ $name ];
+				// Encode components so delimiters inside cookie names/values
+				// can never collide with another cookie set (PC-17).
+				$parts[] = rawurlencode( $name ) . '=' . rawurlencode( (string) $cookies[ $name ] );
 			}
 		}
 
 		if ( ! empty( $settings['cache_logged_in'] ) ) {
+			$logged_in = array();
 			foreach ( $cookies as $name => $value ) {
 				if ( 0 === strpos( (string) $name, 'wordpress_logged_in_' ) ) {
-					$parts[] = 'logged_in=' . (string) $value;
-					break;
+					$logged_in[ (string) $name ] = (string) $value;
+				}
+			}
+			if ( $logged_in ) {
+				ksort( $logged_in, SORT_STRING );
+				foreach ( $logged_in as $name => $value ) {
+					$parts[] = 'logged_in:' . rawurlencode( $name ) . '=' . rawurlencode( $value );
 				}
 			}
 		}
