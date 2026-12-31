@@ -155,7 +155,21 @@ Optimization: `minify_html`, `combine_css`, `combine_js`, `defer_js`,
 
 CDN: `cdn_url`, `cdn_exclude`. Object cache: `object_cache_enabled`,
 `object_cache_backend`, `object_cache_host`, `object_cache_port`,
-`object_cache_prefix`. Debug: `debug`.
+`object_cache_database`, `object_cache_timeout`, `object_cache_prefix`.
+Debug: `debug`.
+
+Redis credentials and transport security are never stored in the plugin
+settings or baked into the drop-in: define `COSMIC_CACHE_REDIS_USERNAME`
+(ACL user), `COSMIC_CACHE_REDIS_PASSWORD`, `COSMIC_CACHE_REDIS_TLS` and
+`COSMIC_CACHE_REDIS_DATABASE` as constants (or environment variables) in
+`wp-config.php`. Host, port, database and timeout are editable in the Object
+Cache tab. The drop-in supports Redis ACL/password auth, TLS (`tls://`),
+`SELECT` and bounded read timeouts. APCu is used only when ext-apcu is loaded
+and enabled for the current SAPI (`apcu_enabled()`); otherwise generation is
+refused / the drop-in fails over to the in-process array cache with a logged
+notice and the admin warns. Serialized payloads use standard PHP `unserialize()`
+semantics; the optional `cosmic_cache_object_cache_allowed_classes` filter may
+return an array of allowed classes to restrict deserialization.
 
 > **Experimental.** CDN rewriting targets exact asset `src`/`href` attribute
 > values only (stylesheet, icon, preload, prefetch, and script/img tags), plus
@@ -164,14 +178,22 @@ CDN: `cdn_url`, `cdn_exclude`. Object cache: `object_cache_enabled`,
 > rewritten. Validate the rewritten page after enabling.
 
 The object-cache drop-in supports group-scoped invalidation via
-`wp_cache_flush_group()` (advertised through `wp_cache_supports('flush_group')`).
-Regenerating the drop-in (settings save or activation) drops the Redis prefix so
-it never serves data left over from before it existed.
+`wp_cache_flush_group()` (advertised through `wp_cache_supports('flush_group')`)
+and `wp_cache_delete_multiple()`. Keys use format v2
+(`prefix:<blog_id>:<rawurlencoded_group>:<rawurlencoded_key>`, global groups
+`prefix:g:...`) with URL-encoded components so groups/keys containing `:` or
+Redis glob characters cannot collide; the default versioned prefix
+(`cosmic_v2_<hash of DB_NAME + table_prefix>`) keeps installations sharing a
+database apart. Regenerating the drop-in (settings save or activation) flushes
+the current namespace plus the previous/legacy 1.1.x prefix on the selected
+backend only, so it never serves stale data and never touches neighboring keys.
 
-Deactivation restores the site: it removes `advanced-cache.php` and
-`object-cache.php` (only when Cosmic generated them), strips the `WP_CACHE`
-define it added, clears its cron hooks and cache directory, and reactivation
-regenerates the drop-ins and a fresh `WP_CACHE` define.
+Deactivation restores the site: it flushes the Cosmic object-cache namespace
+before removing `advanced-cache.php` and `object-cache.php` (only when Cosmic
+generated them), strips the `WP_CACHE` define it added, clears its cron hooks
+and cache directory, and reactivation regenerates the drop-ins and a fresh
+`WP_CACHE` define. Uninstall flushes the same namespace first (foreign drop-ins
+and their keys are never touched).
 
 ### Browser caching
 

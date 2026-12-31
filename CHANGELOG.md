@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Object-cache Redis connection hardening** (SEC-3/OC-4, D-3): password/ACL
+  (`COSMIC_CACHE_REDIS_USERNAME`/`PASSWORD`), TLS (`COSMIC_CACHE_REDIS_TLS`),
+  database selection (`COSMIC_CACHE_REDIS_DATABASE`) and `OPT_READ_TIMEOUT`
+  support via constants/environment variables in `wp-config.php`; UI exposes
+  host/port/database/timeout with a masked password indicator (secrets are
+  never stored in settings or baked into the drop-in).
+- **Object-cache key format v2** (OC-3/OC-11, SEC-4, D-8): URL-encoded group/key
+  components with an unambiguous layout (`prefix:<blog_id>:<group>:<key>`,
+  global `prefix:g:...`), glob-escaped SCAN patterns, versioned default prefix
+  derived from `DB_NAME` + `table_prefix`, and upgrade flushing of the old/1.1.x
+  namespaces on regeneration.
+
 ### Removed
 
 - **CSS/JS minification and Delay JS removed** from the stable pipeline
@@ -19,6 +33,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Object-cache lifecycle and detection** (OC-7, OC-9/QA-5/QA-12/LC-12,
+  OC-10, OC-12/SEC-5, OC-13): regeneration flushes the selected backend's
+  current/legacy prefixes (APCu included, Redis untouched for APCu); deactivate
+  and uninstall flush the active Cosmic namespace before removing the drop-in;
+  failed generation sets an admin notice/transient; drop-in detection reads the
+  baked backend/config by marker instead of substring matching (APCu drop-in
+  no longer reported as Redis), Redis version probes use configured connection
+  settings with a bounded timeout, APCu requires `apcu_enabled()`, benchmark
+  keys use a short TTL with verified cleanup, and backend failover is reported
+  as failure.
+- **Object-cache semantics and parity** (OC-1, OC-5, OC-6, OC-14, OC-15,
+  OC-2/D-1): `wp_cache_get()` reports `$found` correctly for `false`/`null`/
+  misses; counters use atomic TTL-preserving Lua with zero clamping; `replace()`
+  is atomic (`SET XX`); flush failures return `false`; request-scoped runtime
+  cache with `$force` support and cached allowed-class filtering; Redis
+  multiple writes are batched; `flush_group()` deletes SCAN batches as it goes;
+  object cloning on write/read; TTL enforced for in-process/non-persistent
+  entries; `wp_cache_delete_multiple()`, `supports('delete_multiple')`,
+  `wp_cache_close()` returning `true`, `wp_cache_reset()` reset, and cache key
+  validation added; standard `unserialize()` with optional
+  `cosmic_cache_object_cache_allowed_classes` filter.
 - **Optimization pipeline hardening**: DeferJS preserves script execution
   order, exact attribute names and inline bodies/newlines (OP-2); LazyLoad
   preserves HTML entities, skips `<picture>` and uses native lazy iframes

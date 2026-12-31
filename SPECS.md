@@ -292,13 +292,65 @@ Purges within one request are **deferred to `shutdown`** and de-duplicated to av
 
 ## 8. Object Cache
 
-- **Status.php**: detects an existing `object-cache.php` drop-in (Redis/Memcached/APCu) and reports backend + version; runs a micro-benchmark (get/set ops) and reports latency.
-- **DropInGenerator.php**: opt-in. If `ext-redis` present → writes a Redis-backed drop-in mirroring the WP core cache API surface (`wp_cache_init`, `wp_cache_add/get/set/delete/flush/incr/decr`, `wp_cache_get_multiple`, `wp_cache_set_multiple`, `wp_cache_close`, `wp_cache_add_global_groups`, `wp_cache_flush_runtime`, `wp_cache_flush_group` (WP ≥ 6.1, conditional), `wp_cache_supports`, `wp_cache_switch_to_blog`). If APCu → APCu variant. If neither is available → refuse with an admin notice.
-- Uses a stable prefix derived from `DB_NAME` + blog ID (multisite-safe), or overridden via `object_cache_prefix`.
-- **Never overwrites a non-Cosmic object-cache drop-in** without explicit confirmation.
-- Transient/object TTLs pass through; no default TTL (mirrors WP behavior).
-- **Fail-open**: the drop-in never fatals. A missing `ext-redis`/`Redis` class, a connect timeout (0.2 s), or any runtime `RedisException` on an op degrades that op — and, on repeated failure, the whole backend — to the in-process array cache, with one logged notice. The WP site keeps working.
-- **Decode**: standard `unserialize()` so legacy `wp_cache_set()` values and plugin/core classes (including `stdClass`, `WP_Post`, `WP_Error`, plugin transients, PHP 8.1+ enums) round-trip exactly like APCu and other drop-ins. A `cosmic_cache_object_cache_allowed_classes` filter may return an array of allowed class names to tighten deserialization; its default is `true` (unrestricted) and it only runs for serialized payloads containing objects.
+- **Status.php**: identifies a Cosmic drop-in by its machine marker and reads
+  the baked `backend`/`prefix`/connection config; foreign drop-ins keep
+  content-based detection (Redis/Memcached/APCu). APCu availability requires
+  `function_exists('apcu_enabled') && apcu_enabled()`. Redis version probes use
+  the configured (or baked) host/port/database/timeout with a bounded short
+  probe timeout so admin/CLI never blocks. The micro-benchmark uses a short TTL,
+  removes its keys from the persistent backend and reports `success=false` when
+  the backend has silently failed over to the array fallback.
+- **DropInGenerator.php**: opt-in. With `ext-redis` present writes a
+  Redis-backed drop-in; with APCu loaded **and enabled** writes an APCu variant;
+  if the requested backend is unavailable (or a foreign drop-in is present) it
+  refuses and records an admin notice/transient instead of leaving stale state.
+  Mirrors the WP core cache API surface (`wp_cache_init`,
+  `wp_cache_add/get/set/delete/flush/incr/decr`, `wp_cache_get_multiple`,
+  `wp_cache_set_multiple`, `wp_cache_add_multiple`,
+  `wp_cache_delete_multiple`, `wp_cache_replace`, `wp_cache_close`,
+  `wp_cache_add_global_groups`, `wp_cache_add_non_persistent_groups`,
+  `wp_cache_flush_runtime`, `wp_cache_flush_group`, `wp_cache_supports`,
+  `wp_cache_switch_to_blog`, `wp_cache_reset`).
+- **Redis connection**: host, port, database and timeout live in settings/UI
+  (`object_cache_host/port/database/timeout`). Credentials and transport
+  overrides are never persisted in settings/config/drop-in; they are read at
+  runtime from `COSMIC_CACHE_REDIS_USERNAME`, `COSMIC_CACHE_REDIS_PASSWORD`,
+  `COSMIC_CACHE_REDIS_TLS`, `COSMIC_CACHE_REDIS_DATABASE` constants or
+  environment variables in `wp-config.php`. Supports password/ACL auth,
+  TLS (`tls://` + SSL context), `SELECT` and `OPT_READ_TIMEOUT`.
+- **Key format v2**: `prefix:<blog_id>:<rawurlencoded_group>:<rawurlencoded_key>`
+  (global groups `prefix:g:<group>:<key>`), so `:` and Redis glob characters in
+  groups/keys cannot collide or over-match. The default prefix is versioned and
+  derived from `DB_NAME` + `table_prefix` (`cosmic_v2_<16 hex>`), or overridden
+  via the sanitized `object_cache_prefix`.
+- **Lifecycle**: regenerating the drop-in flushes the current namespace plus the
+  previous baked/legacy 1.1.x prefix on the selected backend only (Redis or
+  APCu, prefix-scoped with colon boundary). `deactivate()` and `uninstall.php`
+  flush the active Cosmic namespace (current/legacy/baked prefixes) before
+  removing the drop-in; foreign drop-ins and their keys are never touched.
+- **Never overwrites a non-Cosmic object-cache drop-in** without explicit
+  confirmation.
+- Transient/object TTLs pass through (TTL respected uniformly on Redis, APCu and
+  in-process/non-persistent caches); no default TTL (mirrors WP behavior).
+- **Fail-open**: the drop-in never fatals. A missing `ext-redis`/`Redis` class,
+  a connect timeout (configured, default 0.2 s), or any runtime
+  `RedisException` on an op degrades that op — and, on repeated failure, the
+  whole backend — to the in-process array cache, with one logged notice. The WP
+  site keeps working.
+- **Decode**: standard `unserialize()` so legacy `wp_cache_set()` values and
+  plugin/core classes (including `stdClass`, `WP_Post`, `WP_Error`, plugin
+  transients, PHP 8.1+ enums) round-trip exactly like APCu and other drop-ins.
+  A `cosmic_cache_object_cache_allowed_classes` filter may return an array of
+  allowed class names to tighten deserialization; its default is `true`
+  (unrestricted), it only runs for serialized payloads containing objects, and
+  the result is cached for the request.
+- **Runtime cache & batching**: Redis/APCu gets are mirrored in a request-scoped
+  copy (bypassed by `$force`, invalidated on writes/flush, TTL-aware) with
+  object cloning on write/read; Redis multiple writes are batched in
+  MULTI/EXEC; Redis `flush_group()` deletes SCAN batches as it goes. Counters
+  use an atomic Lua script preserving TTL and clamping at zero; `replace()` is
+  atomic (`SET XX`); flush failures return `false`; invalidations are
+  prefix/group-scoped with glob escaping.
 
 ---
 
