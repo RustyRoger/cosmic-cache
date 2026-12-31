@@ -12,6 +12,13 @@ namespace CosmicCache\ObjectCache;
 final class Status {
 
 	/**
+	 * Maximum time (seconds) a status probe may spend talking to Redis, so
+	 * opening the admin tab or running `wp cosmic status` never blocks for
+	 * the full configured runtime timeout (OC-9/QA-5).
+	 */
+	private const PROBE_TIMEOUT = 0.2;
+
+	/**
 	 * Does wp-content/object-cache.php exist?
 	 *
 	 * @return bool
@@ -34,12 +41,77 @@ final class Status {
 		if ( ! is_file( $file ) ) {
 			return false;
 		}
-		$contents = (string) file_get_contents( $file );
+		$contents = (string) @file_get_contents( $file );
 		return false !== strpos( $contents, 'COSMIC_CACHE_GENERATED' );
 	}
 
 	/**
+	 * Is APCu usable in the current SAPI?
+	 *
+	 * Ext-apcu can be loaded while disabled (apc.enabled=0, or
+	 * apc.enable_cli=0 in WP-CLI): function_exists('apcu_fetch') alone is
+	 * not enough (OC-13).
+	 *
+	 * @return bool
+	 */
+	public static function apcuAvailable(): bool {
+		return function_exists( 'apcu_enabled' ) && apcu_enabled();
+	}
+
+	/**
+	 * Extract the config baked into a Cosmic-generated drop-in.
+	 *
+	 * @return array{backend:string,prefix:string,host:string,port:int,database:int,timeout:float}
+	 */
+	public static function dropin_config(): array {
+		$result = array(
+			'backend'  => '',
+			'prefix'   => '',
+			'host'     => RedisConnection::DEFAULT_HOST,
+			'port'     => RedisConnection::DEFAULT_PORT,
+			'database' => 0,
+			'timeout'  => RedisConnection::DEFAULT_TIMEOUT,
+		);
+		$file = WP_CONTENT_DIR . '/object-cache.php';
+		if ( ! is_file( $file ) ) {
+			return $result;
+		}
+		$contents = (string) @file_get_contents( $file );
+		if ( false === strpos( $contents, 'COSMIC_CACHE_GENERATED' ) ) {
+			return $result;
+		}
+		if ( ! preg_match( '/\$cosmic_config\s*=\s*array\s*\(\s*(.*?)\s*\);/s', $contents, $matches ) ) {
+			return $result;
+		}
+		$config = $matches[1];
+
+		if ( preg_match( '/[\'"]backend[\'"]\s*=>\s*[\'"]([^\'"]*)[\'"]/', $config, $value ) ) {
+			$result['backend'] = strtolower( (string) $value[1] );
+		}
+		if ( preg_match( '/[\'"]prefix[\'"]\s*=>\s*[\'"]([^\'"]*)[\'"]/', $config, $value ) ) {
+			$result['prefix'] = (string) $value[1];
+		}
+		if ( preg_match( '/[\'"]host[\'"]\s*=>\s*[\'"]([^\'"]*)[\'"]/', $config, $value ) ) {
+			$result['host'] = (string) $value[1];
+		}
+		if ( preg_match( '/[\'"]port[\'"]\s*=>\s*(\d+)/', $config, $value ) ) {
+			$result['port'] = (int) $value[1];
+		}
+		if ( preg_match( '/[\'"]database[\'"]\s*=>\s*(\d+)/', $config, $value ) ) {
+			$result['database'] = (int) $value[1];
+		}
+		if ( preg_match( '/[\'"]timeout[\'"]\s*=>\s*([0-9.]+)/', $config, $value ) ) {
+			$result['timeout'] = (float) $value[1];
+		}
+		return $result;
+	}
+
+	/**
 	 * Detect the backend of the currently active object-cache drop-in.
+	 *
+	 * For a Cosmic-generated drop-in the baked `backend` is authoritative
+	 * (the template mentions Redis/APCu in code and comments regardless of
+	 * the selected backend). Foreign drop-ins keep content-based detection.
 	 *
 	 * @return array{type:string,version:string}
 	 */
@@ -49,7 +121,22 @@ final class Status {
 			return array( 'type' => 'none', 'version' => '' );
 		}
 
-		$contents = strtolower( (string) file_get_contents( $file ) );
+		if ( self::dropin_is_cosmic() ) {
+			$config  = self::dropin_config();
+			$backend = $config['backend'];
+			if ( 'redis' === $backend ) {
+				return array( 'type' => 'redis', 'version' => self::redis_version( $config ) );
+			}
+			if ( 'apcu' === $backend ) {
+				return array( 'type' => 'apcu', 'version' => self::apcu_version() );
+			}
+			if ( 'array' === $backend ) {
+				return array( 'type' => 'array', 'version' => '' );
+			}
+			return array( 'type' => '' !== $backend ? $backend : 'unknown', 'version' => '' );
+		}
+
+		$contents = strtolower( (string) @file_get_contents( $file ) );
 
 		if ( false !== strpos( $contents, 'redis' ) ) {
 			return array( 'type' => 'redis', 'version' => self::redis_version() );
@@ -58,14 +145,14 @@ final class Status {
 			return array( 'type' => 'memcached', 'version' => '' );
 		}
 		if ( false !== strpos( $contents, 'apcu' ) ) {
-			return array( 'type' => 'apcu', 'version' => phpversion( 'apcu' ) ?: '' );
+			return array( 'type' => 'apcu', 'version' => self::apcu_version() );
 		}
 
 		return array( 'type' => 'unknown', 'version' => '' );
 	}
 
 	/**
-	 * Available backend extensions.
+	 * Available backend extensions (usable in the current SAPI).
 	 *
 	 * @return array<int,string>
 	 */
@@ -74,65 +161,150 @@ final class Status {
 		if ( class_exists( 'Redis' ) ) {
 			$backends[] = 'redis';
 		}
-		if ( function_exists( 'apcu_fetch' ) ) {
+		if ( self::apcuAvailable() ) {
 			$backends[] = 'apcu';
 		}
 		return $backends;
 	}
 
 	/**
-	 * Redis server version via phpredis info(), using the configured
-	 * connection (host/port/database/timeout + auth/TLS from wp-config).
+	 * APCu extension version, or empty when APCu is unavailable/disabled.
 	 *
 	 * @return string
 	 */
-	private static function redis_version(): string {
+	private static function apcu_version(): string {
+		if ( ! self::apcuAvailable() ) {
+			return '';
+		}
+		$version = phpversion( 'apcu' );
+		return false === $version ? '' : (string) $version;
+	}
+
+	/**
+	 * Redis server version via phpredis info(), using the configured (or
+	 * baked drop-in) connection instead of a hardcoded 127.0.0.1:6379 and a
+	 * short bounded timeout so status/admin renders never block (OC-9).
+	 *
+	 * @param array<string,mixed> $baked Baked drop-in config (host/port/database/timeout).
+	 * @return string
+	 */
+	private static function redis_version( array $baked = array() ): string {
 		if ( ! class_exists( 'Redis' ) ) {
 			return '';
 		}
 		$settings = class_exists( '\CosmicCache\Config' ) && function_exists( 'get_option' )
 			? \CosmicCache\Config::load()
 			: array();
+		if ( isset( $baked['host'] ) && '' !== (string) $baked['host'] ) {
+			$settings['object_cache_host'] = (string) $baked['host'];
+		}
+		if ( isset( $baked['port'] ) ) {
+			$settings['object_cache_port'] = (int) $baked['port'];
+		}
+		if ( isset( $baked['database'] ) ) {
+			$settings['object_cache_database'] = (int) $baked['database'];
+		}
+		if ( isset( $baked['timeout'] ) ) {
+			$settings['object_cache_timeout'] = (float) $baked['timeout'];
+		}
+
 		$error = null;
-		$redis = RedisConnection::connect( $settings, 1.0, $error );
+		$redis = RedisConnection::connect( $settings, self::PROBE_TIMEOUT, $error );
 		if ( null === $redis ) {
 			return '';
 		}
 		try {
 			$info = $redis->info( 'server' );
-			$redis->close();
 			return isset( $info['redis_version'] ) ? (string) $info['redis_version'] : '';
 		} catch ( \Throwable $e ) {
 			return '';
+		} finally {
+			try {
+				$redis->close();
+			} catch ( \Throwable $e ) {
+				// Ignore a failed close during a status probe.
+			}
 		}
 	}
 
 	/**
 	 * Micro-benchmark of the active drop-in (get/set round trips).
 	 *
+	 * Keys get a short TTL and are removed from the persistent backend at the
+	 * end of the run. After flushing the request-scoped cache, a marker key
+	 * must still be readable: if Redis/APCu failed over to the in-process
+	 * array fallback, the benchmark reports success=false instead of
+	 * measuring the fallback (OC-10).
+	 *
 	 * @param int $ops
 	 * @return array{success:bool,ops:int,elapsed_ms:float,ops_per_sec:float}
 	 */
 	public static function benchmark( int $ops = 100 ): array {
-		$start  = microtime( true );
-		$success = true;
+		$ops   = max( 1, $ops );
+		$group = 'cosmic_bench';
+		$keys  = array();
+		$start = microtime( true );
 
+		$success = true;
 		for ( $i = 0; $i < $ops; $i++ ) {
-			$key = 'cosmic_bench_' . $i;
-			wp_cache_set( $key, $i, 'cosmic_bench' );
-			if ( wp_cache_get( $key, 'cosmic_bench' ) !== $i ) {
+			$key    = 'cosmic_bench_' . $i;
+			$keys[] = $key;
+			if ( ! wp_cache_set( $key, $i, $group, 5 ) ) {
+				$success = false;
+			}
+			if ( wp_cache_get( $key, $group ) !== $i ) {
 				$success = false;
 			}
 		}
 
 		$elapsed = ( microtime( true ) - $start ) * 1000;
-		wp_cache_flush_runtime();
+
+		// Drop request-scoped copies (including a failover array cache), then
+		// read a key back: only a working persistent backend still has it.
+		if ( function_exists( 'wp_cache_flush_runtime' ) ) {
+			wp_cache_flush_runtime();
+			if ( 0 !== wp_cache_get( $keys[0], $group ) ) {
+				$success = false;
+			}
+		} else {
+			$success = false;
+		}
+
+		if ( ! self::benchmark_cleanup( $keys, $group ) ) {
+			$success = false;
+		}
 
 		return array(
-			'success'    => $success,
-			'ops'        => $ops,
-			'elapsed_ms' => round( $elapsed, 2 ),
+			'success'     => $success,
+			'ops'         => $ops,
+			'elapsed_ms'  => round( $elapsed, 2 ),
 			'ops_per_sec' => round( $ops / max( 0.001, $elapsed / 1000 ), 0 ),
 		);
+	}
+
+	/**
+	 * Remove benchmark keys from the persistent backend and verify cleanup.
+	 *
+	 * @param array<int,string> $keys
+	 * @param string            $group
+	 * @return bool
+	 */
+	private static function benchmark_cleanup( array $keys, string $group ): bool {
+		$cleaned = false;
+		if ( function_exists( 'wp_cache_flush_group' ) && function_exists( 'wp_cache_supports' ) && wp_cache_supports( 'flush_group' ) ) {
+			$cleaned = (bool) wp_cache_flush_group( $group );
+		}
+		if ( ! $cleaned ) {
+			foreach ( $keys as $key ) {
+				if ( function_exists( 'wp_cache_delete' ) ) {
+					wp_cache_delete( $key, $group );
+				}
+			}
+			if ( ! function_exists( 'wp_cache_get' ) || ! $keys ) {
+				return false;
+			}
+			$cleaned = ( false === wp_cache_get( $keys[0], $group ) );
+		}
+		return $cleaned;
 	}
 }

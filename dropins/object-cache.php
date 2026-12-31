@@ -161,6 +161,20 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 		private $cache = array();
 
 		/**
+		 * Request-scoped read cache for persistent backends (Redis/APCu).
+		 *
+		 * @var array
+		 */
+		private $runtime = array();
+
+		/**
+		 * Cached allowed_classes filter value for decode().
+		 *
+		 * @var true|array|null
+		 */
+		private $allowed_classes = null;
+
+		/**
 		 * Groups that are not per-site.
 		 *
 		 * @var array
@@ -263,32 +277,38 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 				$this->backend = 'array';
 				$this->redis   = null;
 				$this->failover( 'ext-redis not installed' );
-			} elseif ( 'apcu' === $this->backend && ! function_exists( 'apcu_fetch' ) ) {
+			} elseif ( 'apcu' === $this->backend && ( ! function_exists( 'apcu_fetch' ) || ! function_exists( 'apcu_enabled' ) || ! apcu_enabled() ) ) {
 				$this->backend = 'array';
-				$this->failover( 'APCu extension not available' );
+				$this->failover( 'APCu extension not available or disabled' );
 			}
 		}
 
 		/**
-		 * Reset state (called by wp_cache_init).
+		 * Reset request-scoped state (called by wp_cache_init).
 		 */
 		public function init() {
-			if ( null === $this->redis ) {
-				$this->cache = array();
-			}
+			$this->cache   = array();
+			$this->runtime = array();
 		}
 
 		/**
 		 * Add only if not present.
 		 *
-		 * @param string $key
+		 * @param mixed  $key
 		 * @param mixed  $data
 		 * @param string $group
 		 * @param int    $expire
 		 * @return bool
 		 */
 		public function add( $key, $data, $group = '', $expire = 0 ) {
-			$id = $this->build_key( $key, $group );
+			if ( ! $this->is_valid_key( $key ) ) {
+				return false;
+			}
+			if ( function_exists( 'wp_suspend_cache_addition' ) && wp_suspend_cache_addition() ) {
+				return false;
+			}
+			$id   = $this->build_key( $key, $group );
+			$data = $this->clone_value( $data );
 
 			if ( $this->in_non_persistent( $group ) ) {
 				if ( $this->local_exists( $id ) ) {
@@ -317,6 +337,9 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 					} else {
 						$ok = $this->redis->setnx( $id, $encoded );
 					}
+					if ( $ok ) {
+						$this->runtime_write( $id, $data, $ttl );
+					}
 					return (bool) $ok;
 				} catch ( \Throwable $e ) {
 					$this->failover_redis( $e );
@@ -324,7 +347,11 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 			}
 
 			if ( 'apcu' === $this->backend ) {
-				return (bool) apcu_add( $id, $data, max( 0, (int) $expire ) );
+				$ok = (bool) apcu_add( $id, $data, max( 0, (int) $expire ) );
+				if ( $ok ) {
+					$this->runtime_write( $id, $data, $expire );
+				}
+				return $ok;
 			}
 
 			if ( $this->local_exists( $id ) ) {
@@ -340,14 +367,18 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 		/**
 		 * Set unconditionally.
 		 *
-		 * @param string $key
+		 * @param mixed  $key
 		 * @param mixed  $data
 		 * @param string $group
 		 * @param int    $expire
 		 * @return bool
 		 */
 		public function set( $key, $data, $group = '', $expire = 0 ) {
-			$id = $this->build_key( $key, $group );
+			if ( ! $this->is_valid_key( $key ) ) {
+				return false;
+			}
+			$id   = $this->build_key( $key, $group );
+			$data = $this->clone_value( $data );
 
 			if ( $this->in_non_persistent( $group ) ) {
 				$this->cache[ $id ] = array(
@@ -365,17 +396,24 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 					return false;
 				}
 				try {
-					if ( $ttl > 0 ) {
-						return $this->redis->setex( $id, $ttl, $encoded );
+					$ok = $ttl > 0
+						? $this->redis->setex( $id, $ttl, $encoded )
+						: $this->redis->set( $id, $encoded );
+					if ( $ok ) {
+						$this->runtime_write( $id, $data, $ttl );
 					}
-					return $this->redis->set( $id, $encoded );
+					return (bool) $ok;
 				} catch ( \Throwable $e ) {
 					$this->failover_redis( $e );
 				}
 			}
 
 			if ( 'apcu' === $this->backend ) {
-				return (bool) apcu_store( $id, $data, max( 0, (int) $expire ) );
+				$ok = (bool) apcu_store( $id, $data, max( 0, (int) $expire ) );
+				if ( $ok ) {
+					$this->runtime_write( $id, $data, $expire );
+				}
+				return $ok;
 			}
 
 			$this->cache[ $id ] = array(
@@ -388,7 +426,7 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 		/**
 		 * Get a value.
 		 *
-		 * @param string $key
+		 * @param mixed  $key
 		 * @param string $group
 		 * @param bool   $force
 		 * @param bool   $found Set to whether the key existed (WP contract).
@@ -396,10 +434,22 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 		 */
 		public function get( $key, $group = '', $force = false, &$found = null ) {
 			$found = false;
-			$id    = $this->build_key( $key, $group );
+			if ( ! $this->is_valid_key( $key ) ) {
+				return false;
+			}
+			$id = $this->build_key( $key, $group );
 
 			if ( $this->in_non_persistent( $group ) ) {
 				return $this->local_read( $id, $found );
+			}
+
+			if ( ! $force ) {
+				$hit = false;
+				$cached = $this->runtime_read( $id, $hit );
+				if ( $hit ) {
+					$found = true;
+					return $cached;
+				}
 			}
 
 			if ( 'redis' === $this->backend ) {
@@ -409,8 +459,13 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 						$found = false;
 						return false;
 					}
-					$found = true;
-					return $this->decode( $value );
+					$found   = true;
+					$decoded = $this->decode( $value );
+					$ttl     = $this->runtime_ttl_redis( $id );
+					if ( null !== $ttl ) {
+						$this->runtime_write( $id, $decoded, $ttl );
+					}
+					return $decoded;
 				} catch ( \Throwable $e ) {
 					$this->failover_redis( $e );
 				}
@@ -420,7 +475,14 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 				$hit   = false;
 				$value = apcu_fetch( $id, $hit );
 				$found = (bool) $hit;
-				return $found ? $value : false;
+				if ( ! $found ) {
+					return false;
+				}
+				$ttl = $this->runtime_ttl_apcu( $id );
+				if ( null !== $ttl ) {
+					$this->runtime_write( $id, $value, $ttl );
+				}
+				return $this->clone_value( $value );
 			}
 
 			return $this->local_read( $id, $found );
@@ -429,11 +491,12 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 		/**
 		 * Get multiple values.
 		 *
-		 * @param array $keys
+		 * @param array  $keys
 		 * @param string $group
+		 * @param bool   $force
 		 * @return array
 		 */
-		public function get_multiple( $keys, $group = '' ) {
+		public function get_multiple( $keys, $group = '', $force = false ) {
 			$keys = (array) $keys;
 			if ( empty( $keys ) ) {
 				return array();
@@ -442,7 +505,14 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 			$found = array();
 			$ids   = array();
 			foreach ( $keys as $key ) {
+				if ( ! $this->is_valid_key( $key ) ) {
+					$found[ $key ] = false;
+					continue;
+				}
 				$ids[ $key ] = $this->build_key( $key, $group );
+			}
+			if ( empty( $ids ) ) {
+				return $found;
 			}
 
 			if ( $this->in_non_persistent( $group ) ) {
@@ -453,30 +523,64 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 			}
 
 			if ( 'redis' === $this->backend ) {
-				try {
-					$values = $this->redis->mget( array_values( $ids ) );
-					$i      = 0;
-					foreach ( array_keys( $ids ) as $key ) {
-						$found[ $key ] = ( false === $values[ $i ] ) ? false : $this->decode( $values[ $i ] );
-						++$i;
+				$missing = array();
+				foreach ( $ids as $key => $id ) {
+					if ( ! $force ) {
+						$hit    = false;
+						$cached = $this->runtime_read( $id, $hit );
+						if ( $hit ) {
+							$found[ $key ] = $cached;
+							continue;
+						}
 					}
+					$missing[ $key ] = $id;
+				}
+				if ( $missing ) {
+					try {
+						$values = $this->redis->mget( array_values( $missing ) );
+						$i      = 0;
+						foreach ( array_keys( $missing ) as $key ) {
+							$found[ $key ] = ( false === $values[ $i ] ) ? false : $this->decode( $values[ $i ] );
+							++$i;
+						}
+					} catch ( \Throwable $e ) {
+						$this->failover_redis( $e );
+					}
+				}
+				if ( count( $found ) >= count( $ids ) ) {
 					return $found;
-				} catch ( \Throwable $e ) {
-					$this->failover_redis( $e );
 				}
 			}
 
 			if ( 'apcu' === $this->backend ) {
 				foreach ( $ids as $key => $id ) {
-					$hit = false;
-					$v   = apcu_fetch( $id, $hit );
-					$found[ $key ] = $hit ? $v : false;
+					if ( ! $force ) {
+						$hit    = false;
+						$cached = $this->runtime_read( $id, $hit );
+						if ( $hit ) {
+							$found[ $key ] = $cached;
+							continue;
+						}
+					}
+					$hit   = false;
+					$value = apcu_fetch( $id, $hit );
+					if ( ! $hit ) {
+						$found[ $key ] = false;
+						continue;
+					}
+					$ttl = $this->runtime_ttl_apcu( $id );
+					if ( null !== $ttl ) {
+						$this->runtime_write( $id, $value, $ttl );
+					}
+					$found[ $key ] = $this->clone_value( $value );
 				}
 				return $found;
 			}
 
 			foreach ( $ids as $key => $id ) {
-				$found[ $key ] = $this->local_read( $id );
+				if ( ! array_key_exists( $key, $found ) ) {
+					$found[ $key ] = $this->local_read( $id );
+				}
 			}
 			return $found;
 		}
@@ -499,52 +603,300 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 				return false;
 			}
 			$found = true;
-			return $entry['data'];
+			return $this->clone_value( $entry['data'] );
 		}
 
 		/**
-		 * Add multiple values (only when absent).
+		 * Clone objects crossing the cache boundary, matching WP core.
 		 *
-		 * @param array $data key => value
+		 * @param mixed $value
+		 * @return mixed
+		 */
+		private function clone_value( $value ) {
+			return is_object( $value ) ? clone $value : $value;
+		}
+
+		/**
+		 * Read a request-scoped runtime entry for a persistent backend.
+		 *
+		 * @param string $id
+		 * @param bool   $found
+		 * @return mixed
+		 */
+		private function runtime_read( $id, &$found = null ) {
+			$found = false;
+			if ( ! array_key_exists( $id, $this->runtime ) ) {
+				return false;
+			}
+			$entry = $this->runtime[ $id ];
+			if ( $entry['expire'] > 0 && time() > $entry['expire'] ) {
+				unset( $this->runtime[ $id ] );
+				return false;
+			}
+			$found = true;
+			return $this->clone_value( $entry['data'] );
+		}
+
+		/**
+		 * Store a request-scoped runtime entry for a persistent backend.
+		 *
+		 * @param string $id
+		 * @param mixed  $data
+		 * @param int    $expire Seconds.
+		 * @return void
+		 */
+		private function runtime_write( $id, $data, $expire = 0 ) {
+			$ttl                  = max( 0, (int) $expire );
+			$this->runtime[ $id ] = array(
+				'data'   => $this->clone_value( $data ),
+				'expire' => $ttl > 0 ? time() + $ttl : 0,
+			);
+		}
+
+		/**
+		 * Remaining TTL (seconds) of a Redis key, or null when unknown.
+		 *
+		 * @param string $id
+		 * @return int|null
+		 */
+		private function runtime_ttl_redis( $id ) {
+			if ( ! method_exists( $this->redis, 'pttl' ) ) {
+				return null;
+			}
+			try {
+				$ms = $this->redis->pttl( $id );
+			} catch ( \Throwable $e ) {
+				return null;
+			}
+			if ( ! is_numeric( $ms ) ) {
+				return null;
+			}
+			$ms = (int) $ms;
+			if ( -1 === $ms ) {
+				return 0;
+			}
+			if ( $ms <= 0 ) {
+				return null;
+			}
+			return max( 1, (int) ceil( $ms / 1000 ) );
+		}
+
+		/**
+		 * Remaining TTL (seconds) of an APCu key, or null when unknown.
+		 *
+		 * @param string $id
+		 * @return int|null
+		 */
+		private function runtime_ttl_apcu( $id ) {
+			if ( ! function_exists( 'apcu_key_info' ) ) {
+				return null;
+			}
+			$info = apcu_key_info( $id );
+			if ( ! is_array( $info ) || ! isset( $info['ttl'] ) ) {
+				return null;
+			}
+			return max( 0, (int) $info['ttl'] );
+		}
+
+		/**
+		 * Reorder per-key batch results to match the input order.
+		 *
+		 * @param array $data    Input key => value map.
+		 * @param array $results Results keyed by stringified key.
+		 * @return array<int|string,bool>
+		 */
+		private function order_multiple_results( array $data, array $results ) {
+			$ordered = array();
+			foreach ( array_keys( $data ) as $key ) {
+				$rk             = (string) $key;
+				$ordered[ $rk ] = isset( $results[ $rk ] ) ? (bool) $results[ $rk ] : false;
+			}
+			return $ordered;
+		}
+
+		/**
+		 * Add multiple values (only when absent). On Redis a single MULTI/EXEC
+		 * batches all writes per call (OC-14).
+		 *
+		 * @param array  $data key => value
 		 * @param string $group
 		 * @param int    $expire
 		 * @return array<int|string,bool> key => added?
 		 */
-		public function add_multiple( $data, $group = '', $expire = 0 ) {
-			$results = array();
-			foreach ( (array) $data as $key => $value ) {
-				$results[ (string) $key ] = $this->add( $key, $value, $group, $expire );
+		public function add_multiple( array $data, $group = '', $expire = 0 ) {
+			if ( function_exists( 'wp_suspend_cache_addition' ) && wp_suspend_cache_addition() ) {
+				return $this->order_multiple_results( $data, array() );
 			}
-			return $results;
+			if ( 'redis' !== $this->backend || $this->in_non_persistent( $group )
+				|| ! method_exists( $this->redis, 'multi' ) || ! method_exists( $this->redis, 'exec' ) ) {
+				$results = array();
+				foreach ( $data as $key => $value ) {
+					$results[ (string) $key ] = $this->add( $key, $value, $group, $expire );
+				}
+				return $results;
+			}
+
+			$ttl     = max( 0, (int) $expire );
+			$results = array();
+			$pending = array();
+			foreach ( $data as $key => $value ) {
+				$rk = (string) $key;
+				if ( ! $this->is_valid_key( $key ) ) {
+					$results[ $rk ] = false;
+					continue;
+				}
+				$value = $this->clone_value( $value );
+				try {
+					$encoded = $this->encode( $value );
+				} catch ( \Throwable $e ) {
+					$results[ $rk ] = false;
+					continue;
+				}
+				$pending[ $rk ] = array(
+					'key'     => $key,
+					'id'      => $this->build_key( $key, $group ),
+					'data'    => $value,
+					'encoded' => $encoded,
+				);
+			}
+			if ( empty( $pending ) ) {
+				return $this->order_multiple_results( $data, $results );
+			}
+
+			try {
+				$this->redis->multi();
+				foreach ( $pending as $op ) {
+					if ( $ttl > 0 ) {
+						$this->redis->set( $op['id'], $op['encoded'], array( 'nx', 'ex' => $ttl ) );
+					} else {
+						$this->redis->setnx( $op['id'], $op['encoded'] );
+					}
+				}
+				$raw = $this->redis->exec();
+				if ( is_array( $raw ) ) {
+					$i = 0;
+					foreach ( $pending as $rk => $op ) {
+						$ok = ! empty( $raw[ $i ] );
+						$results[ $rk ] = $ok;
+						if ( $ok ) {
+							$this->runtime_write( $op['id'], $op['data'], $ttl );
+						}
+						++$i;
+					}
+					return $this->order_multiple_results( $data, $results );
+				}
+				foreach ( $pending as $rk => $op ) {
+					$results[ $rk ] = false;
+				}
+				return $this->order_multiple_results( $data, $results );
+			} catch ( \Throwable $e ) {
+				$this->failover_redis( $e );
+				foreach ( $pending as $rk => $op ) {
+					$results[ $rk ] = $this->add( $op['key'], $op['data'], $group, $expire );
+				}
+				return $this->order_multiple_results( $data, $results );
+			}
 		}
 
 		/**
-		 * Set multiple values.
+		 * Set multiple values. On Redis a single MULTI/EXEC batches all
+		 * writes per call (OC-14).
 		 *
 		 * @param array  $data key => value
 		 * @param string $group
 		 * @param int    $expire
 		 * @return array<int|string,bool> key => stored?
 		 */
-		public function set_multiple( $data, $group = '', $expire = 0 ) {
-			$results = array();
-			foreach ( (array) $data as $key => $value ) {
-				$results[ (string) $key ] = $this->set( $key, $value, $group, $expire );
+		public function set_multiple( array $data, $group = '', $expire = 0 ) {
+			if ( 'redis' !== $this->backend || $this->in_non_persistent( $group )
+				|| ! method_exists( $this->redis, 'multi' ) || ! method_exists( $this->redis, 'exec' ) ) {
+				$results = array();
+				foreach ( $data as $key => $value ) {
+					$results[ (string) $key ] = $this->set( $key, $value, $group, $expire );
+				}
+				return $results;
 			}
-			return $results;
+
+			$ttl     = max( 0, (int) $expire );
+			$results = array();
+			$pending = array();
+			foreach ( $data as $key => $value ) {
+				$rk = (string) $key;
+				if ( ! $this->is_valid_key( $key ) ) {
+					$results[ $rk ] = false;
+					continue;
+				}
+				$value = $this->clone_value( $value );
+				try {
+					$encoded = $this->encode( $value );
+				} catch ( \Throwable $e ) {
+					$results[ $rk ] = false;
+					continue;
+				}
+				$pending[ $rk ] = array(
+					'key'     => $key,
+					'id'      => $this->build_key( $key, $group ),
+					'data'    => $value,
+					'encoded' => $encoded,
+				);
+			}
+			if ( empty( $pending ) ) {
+				return $this->order_multiple_results( $data, $results );
+			}
+
+			try {
+				$this->redis->multi();
+				foreach ( $pending as $op ) {
+					if ( $ttl > 0 ) {
+						$this->redis->setex( $op['id'], $ttl, $op['encoded'] );
+					} else {
+						$this->redis->set( $op['id'], $op['encoded'] );
+					}
+				}
+				$raw = $this->redis->exec();
+				if ( is_array( $raw ) ) {
+					$i = 0;
+					foreach ( $pending as $rk => $op ) {
+						$ok = ! empty( $raw[ $i ] );
+						$results[ $rk ] = $ok;
+						if ( $ok ) {
+							$this->runtime_write( $op['id'], $op['data'], $ttl );
+						} else {
+							unset( $this->runtime[ $op['id'] ] );
+						}
+						++$i;
+					}
+					return $this->order_multiple_results( $data, $results );
+				}
+				foreach ( $pending as $rk => $op ) {
+					$results[ $rk ] = false;
+					unset( $this->runtime[ $op['id'] ] );
+				}
+				return $this->order_multiple_results( $data, $results );
+			} catch ( \Throwable $e ) {
+				$this->failover_redis( $e );
+				foreach ( $pending as $rk => $op ) {
+					$results[ $rk ] = $this->set( $op['key'], $op['data'], $group, $expire );
+				}
+				return $this->order_multiple_results( $data, $results );
+			}
 		}
 
 		/**
 		 * Replace a value, only when the key already exists.
 		 *
-		 * @param string $key
+		 * @param mixed  $key
 		 * @param mixed  $data
 		 * @param string $group
 		 * @param int    $expire
 		 * @return bool
 		 */
 		public function replace( $key, $data, $group = '', $expire = 0 ) {
-			$id = $this->build_key( $key, $group );
+			if ( ! $this->is_valid_key( $key ) ) {
+				return false;
+			}
+			$id   = $this->build_key( $key, $group );
+			$data = $this->clone_value( $data );
 
 			if ( $this->in_non_persistent( $group ) ) {
 				if ( ! $this->local_exists( $id ) ) {
@@ -568,9 +920,16 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 					// SET XX is atomic: the key is only replaced if it still
 					// exists (OC-5). A positive TTL replaces any old expiry.
 					if ( $ttl > 0 ) {
-						return (bool) $this->redis->set( $id, $encoded, array( 'xx', 'ex' => $ttl ) );
+						$ok = (bool) $this->redis->set( $id, $encoded, array( 'xx', 'ex' => $ttl ) );
+					} else {
+						$ok = (bool) $this->redis->set( $id, $encoded, array( 'xx' ) );
 					}
-					return (bool) $this->redis->set( $id, $encoded, array( 'xx' ) );
+					if ( $ok ) {
+						$this->runtime_write( $id, $data, $ttl );
+					} else {
+						unset( $this->runtime[ $id ] );
+					}
+					return $ok;
 				} catch ( \Throwable $e ) {
 					$this->failover_redis( $e );
 				}
@@ -578,9 +937,14 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 
 			if ( 'apcu' === $this->backend ) {
 				if ( ! apcu_exists( $id ) ) {
+					unset( $this->runtime[ $id ] );
 					return false;
 				}
-				return (bool) apcu_store( $id, $data, max( 0, (int) $expire ) );
+				$ok = (bool) apcu_store( $id, $data, max( 0, (int) $expire ) );
+				if ( $ok ) {
+					$this->runtime_write( $id, $data, $expire );
+				}
+				return $ok;
 			}
 
 			if ( ! $this->local_exists( $id ) ) {
@@ -644,12 +1008,16 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 		/**
 		 * Delete a value.
 		 *
-		 * @param string $key
+		 * @param mixed  $key
 		 * @param string $group
 		 * @return bool
 		 */
 		public function delete( $key, $group = '' ) {
+			if ( ! $this->is_valid_key( $key ) ) {
+				return false;
+			}
 			$id = $this->build_key( $key, $group );
+			unset( $this->runtime[ $id ] );
 
 			if ( $this->in_non_persistent( $group ) ) {
 				$existed = $this->local_exists( $id );
@@ -672,6 +1040,71 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 			$existed = $this->local_exists( $id );
 			unset( $this->cache[ $id ] );
 			return $existed;
+		}
+
+		/**
+		 * Delete multiple values (Redis batches a single DEL per key through
+		 * a pipeline; other backends delegate to delete()).
+		 *
+		 * @param array  $keys
+		 * @param string $group
+		 * @return array<int|string,bool>
+		 */
+		public function delete_multiple( array $keys, $group = '' ) {
+			$results = array();
+			if ( empty( $keys ) ) {
+				return $results;
+			}
+			$ids        = array();
+			$valid_keys = array();
+			foreach ( $keys as $key ) {
+				if ( ! $this->is_valid_key( $key ) ) {
+					$results[ (string) $key ] = false;
+					continue;
+				}
+				$ids[ $key ] = $this->build_key( $key, $group );
+				$valid_keys[] = $key;
+			}
+			if ( empty( $ids ) ) {
+				return $results;
+			}
+
+			if ( $this->in_non_persistent( $group ) ) {
+				foreach ( $ids as $key => $id ) {
+					$existed = $this->local_exists( $id );
+					unset( $this->cache[ $id ] );
+					$results[ (string) $key ] = $existed;
+				}
+				return $results;
+			}
+
+			if ( 'redis' === $this->backend && method_exists( $this->redis, 'multi' ) && method_exists( $this->redis, 'exec' ) ) {
+				try {
+					foreach ( $ids as $id ) {
+						unset( $this->runtime[ $id ] );
+					}
+					$this->redis->multi();
+					foreach ( $ids as $id ) {
+						$this->redis->del( $id );
+					}
+					$deleted = $this->redis->exec();
+					if ( is_array( $deleted ) ) {
+						$i = 0;
+						foreach ( $ids as $key => $id ) {
+							$results[ (string) $key ] = 1 === (int) ( $deleted[ $i ] ?? 0 );
+							++$i;
+						}
+						return $results;
+					}
+				} catch ( \Throwable $e ) {
+					$this->failover_redis( $e );
+				}
+			}
+
+			foreach ( $valid_keys as $key ) {
+				$results[ (string) $key ] = $this->delete( $key, $group );
+			}
+			return $results;
 		}
 
 		/**
@@ -707,39 +1140,41 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 			}
 
 			if ( 'apcu' === $this->backend ) {
-			// Scoped flush: only keys under our prefix. A raw global APCu
-			// purge would nuke every key on the host (shared object cache for
-			// other apps) and was removed for that reason (audit D7).
-			$regex = '/^' . preg_quote( $this->prefix . ':', '/' ) . '/';
-			if ( class_exists( 'APCUIterator' ) ) {
-				foreach ( new APCUIterator( $regex, APC_ITER_KEY ) as $entry ) {
-					apcu_delete( $entry['key'] );
-				}
-			} else {
-				$info = function_exists( 'apcu_cache_info' ) ? apcu_cache_info() : false;
-				if ( is_array( $info ) && isset( $info['cache_list'] ) && is_array( $info['cache_list'] ) ) {
-					foreach ( $info['cache_list'] as $entry ) {
-						if ( isset( $entry['info'] ) && preg_match( $regex, (string) $entry['info'] ) ) {
-							apcu_delete( (string) $entry['info'] );
+				// Scoped flush: only keys under our prefix. A raw global APCu
+				// purge would nuke every key on the host (shared object cache
+				// for other apps) and was removed for that reason (audit D7).
+				$regex = '/^' . preg_quote( $this->prefix . ':', '/' ) . '/';
+				if ( class_exists( 'APCUIterator' ) ) {
+					foreach ( new APCUIterator( $regex, APC_ITER_KEY ) as $entry ) {
+						apcu_delete( $entry['key'] );
+					}
+				} elseif ( function_exists( 'apcu_cache_info' ) ) {
+					$info = apcu_cache_info();
+					if ( is_array( $info ) && isset( $info['cache_list'] ) && is_array( $info['cache_list'] ) ) {
+						foreach ( $info['cache_list'] as $entry ) {
+							if ( isset( $entry['info'] ) && preg_match( $regex, (string) $entry['info'] ) ) {
+								apcu_delete( (string) $entry['info'] );
+							}
 						}
 					}
 				}
 			}
-		}
 
-			// A full flush invalidates the request-scoped cache too.
-			$this->cache = array();
+			// A full flush invalidates the request-scoped caches too.
+			$this->cache   = array();
+			$this->runtime = array();
 			return $success;
 		}
 
 		/**
-		 * Flush only the in-memory (request-scoped) cache, never the persistent
-		 * backend. Mirrors WP's wp_cache_flush_runtime() contract.
+		 * Flush only the in-memory (request-scoped) caches, never the
+		 * persistent backend. Mirrors WP's wp_cache_flush_runtime() contract.
 		 *
 		 * @return bool
 		 */
 		public function flush_runtime() {
-			$this->cache = array();
+			$this->cache   = array();
+			$this->runtime = array();
 			return true;
 		}
 
@@ -751,8 +1186,9 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 		 * so two unambiguous scan patterns cover both layouts without
 		 * over-matching other groups. Group names are URL-encoded to keep
 		 * ':' and Redis glob characters out of the key layout (OC-11,
-		 * SEC-4). The SCAN cursor is iterated until exhausted. In-process
-		 * (non-persistent) copies of the group are cleared too.
+		 * SEC-4). Keys are deleted batch-by-batch while scanning so large
+		 * groups never accumulate in PHP memory (OC-14). In-process copies
+		 * of the group are cleared too.
 		 *
 		 * @param string $group
 		 * @return bool
@@ -768,7 +1204,6 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 
 			if ( 'redis' === $this->backend ) {
 				try {
-					$keys = array();
 					$base = $this->escape_glob( $this->prefix );
 					foreach ( array(
 						$base . ':g:' . $encoded_group . ':*',
@@ -779,14 +1214,12 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 							$batch = $this->redis->scan( $it, $pattern, 500 );
 							if ( false === $batch ) {
 								$success = false;
-								break;
+								break 2;
 							}
-							$keys = array_merge( $keys, (array) $batch );
+							if ( is_array( $batch ) && $batch ) {
+								$this->redis->del( $batch );
+							}
 						} while ( 0 !== (int) $it );
-					}
-					$keys = array_values( array_unique( $keys ) );
-					if ( $keys ) {
-						$this->redis->del( $keys );
 					}
 				} catch ( \Throwable $e ) {
 					$success = false;
@@ -795,22 +1228,22 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 			}
 
 			if ( 'apcu' === $this->backend ) {
-			$regex = '/^' . preg_quote( $this->prefix . ':', '/' ) . '(?:g|\d+):' . preg_quote( $encoded_group, '/' ) . ':/';
-			if ( class_exists( 'APCUIterator' ) ) {
-				foreach ( new APCUIterator( $regex, APC_ITER_KEY ) as $entry ) {
-					apcu_delete( $entry['key'] );
-				}
-			} else {
-				$info = function_exists( 'apcu_cache_info' ) ? apcu_cache_info() : false;
-				if ( is_array( $info ) && isset( $info['cache_list'] ) && is_array( $info['cache_list'] ) ) {
-					foreach ( $info['cache_list'] as $entry ) {
-						if ( isset( $entry['info'] ) && preg_match( $regex, (string) $entry['info'] ) ) {
-							apcu_delete( (string) $entry['info'] );
+				$regex = '/^' . preg_quote( $this->prefix . ':', '/' ) . '(?:g|\d+):' . preg_quote( $encoded_group, '/' ) . ':/';
+				if ( class_exists( 'APCUIterator' ) ) {
+					foreach ( new APCUIterator( $regex, APC_ITER_KEY ) as $entry ) {
+						apcu_delete( $entry['key'] );
+					}
+				} elseif ( function_exists( 'apcu_cache_info' ) ) {
+					$info = apcu_cache_info();
+					if ( is_array( $info ) && isset( $info['cache_list'] ) && is_array( $info['cache_list'] ) ) {
+						foreach ( $info['cache_list'] as $entry ) {
+							if ( isset( $entry['info'] ) && preg_match( $regex, (string) $entry['info'] ) ) {
+								apcu_delete( (string) $entry['info'] );
+							}
 						}
 					}
 				}
 			}
-		}
 
 			// Never leave a group's in-process copies behind.
 			$this->purge_local_group( $group );
@@ -832,6 +1265,11 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 					unset( $this->cache[ $id ] );
 				}
 			}
+			foreach ( array_keys( $this->runtime ) as $id ) {
+				if ( preg_match( $match, $id ) ) {
+					unset( $this->runtime[ $id ] );
+				}
+			}
 		}
 
 		/**
@@ -844,6 +1282,9 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 		 * @return int|false
 		 */
 		public function incr( $key, $offset = 1, $group = '' ) {
+			if ( ! $this->is_valid_key( $key ) ) {
+				return false;
+			}
 			return $this->adjust_counter( $key, $offset, $group, false );
 		}
 
@@ -856,6 +1297,9 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 		 * @return int|false
 		 */
 		public function decr( $key, $offset = 1, $group = '' ) {
+			if ( ! $this->is_valid_key( $key ) ) {
+				return false;
+			}
 			return $this->adjust_counter( $key, $offset, $group, true );
 		}
 
@@ -880,6 +1324,9 @@ if ( ! class_exists( 'CosmicCache_ObjectCache' ) ) :
 			if ( $this->in_non_persistent( $group ) ) {
 				return $this->adjust_local_counter( $id, $offset, $decrement );
 			}
+
+			// The request-scoped copy would become stale after a counter update.
+			unset( $this->runtime[ $id ] );
 
 			if ( 'redis' === $this->backend ) {
 				try {
@@ -1003,7 +1450,9 @@ LUA;
 		}
 
 		/**
-		 * Close the connection.
+		 * Close the connection (WP documents wp_cache_close() as returning true).
+		 *
+		 * @return bool
 		 */
 		public function close() {
 			if ( $this->redis ) {
@@ -1013,6 +1462,18 @@ LUA;
 					// Ignore.
 				}
 			}
+			return true;
+		}
+
+		/**
+		 * Reset request-scoped state and return to the main site (wp_cache_reset).
+		 *
+		 * @return void
+		 */
+		public function reset() {
+			$this->cache   = array();
+			$this->runtime = array();
+			$this->blog_id = 1;
 		}
 
 		/**
@@ -1065,11 +1526,36 @@ LUA;
 				case 'add_multiple':
 				case 'set_multiple':
 				case 'get_multiple':
+				case 'delete_multiple':
 				case 'replace':
 					return true;
 				default:
 					return false;
 			}
+		}
+
+		/**
+		 * Validate a cache key like WP_Object_Cache::is_valid_key() (WP 6.1+).
+		 * Integers and non-empty strings are valid; empty strings, arrays and
+		 * objects are rejected with a doing_it_wrong notice.
+		 *
+		 * @param mixed $key
+		 * @return bool
+		 */
+		private function is_valid_key( $key ) {
+			if ( is_int( $key ) ) {
+				return true;
+			}
+			if ( is_string( $key ) && '' !== trim( $key ) ) {
+				return true;
+			}
+			if ( function_exists( '_doing_it_wrong' ) ) {
+				$message = is_string( $key )
+					? 'Cache key must not be an empty string.'
+					: sprintf( 'Cache key must be an integer or a non-empty string, %s given.', gettype( $key ) );
+				_doing_it_wrong( 'CosmicCache_ObjectCache::is_valid_key', $message, '6.1.0' );
+			}
+			return false;
 		}
 
 		/**
@@ -1130,10 +1616,14 @@ LUA;
 				&& ( false !== strpos( $value, 'O:' ) || false !== strpos( $value, 'C:' ) );
 
 			if ( $has_object && function_exists( 'apply_filters' ) ) {
-				$allowed = apply_filters( 'cosmic_cache_object_cache_allowed_classes', true );
-				if ( is_array( $allowed ) ) {
-					$allowed = array_values( array_map( 'strval', $allowed ) );
-					$decoded = @unserialize( $value, array( 'allowed_classes' => $allowed ) );
+				if ( null === $this->allowed_classes ) {
+					$allowed               = apply_filters( 'cosmic_cache_object_cache_allowed_classes', true );
+					$this->allowed_classes = is_array( $allowed )
+						? array_values( array_unique( array_map( 'strval', $allowed ) ) )
+						: true;
+				}
+				if ( is_array( $this->allowed_classes ) ) {
+					$decoded = @unserialize( $value, array( 'allowed_classes' => $this->allowed_classes ) );
 					return false === $decoded && 'b:0;' !== $value ? false : $decoded;
 				}
 			}
@@ -1206,6 +1696,7 @@ LUA;
 			}
 			$this->backend = 'array';
 			$this->redis   = null;
+			$this->runtime = array();
 			$this->failover( $e instanceof \Throwable ? $e->getMessage() : 'Redis operation failed' );
 		}
 	}
@@ -1254,14 +1745,14 @@ function wp_cache_get( $key, $group = '', $force = false, &$found = null ) {
 }
 
 function wp_cache_get_multiple( $keys, $group = '', $force = false ) {
-	return cosmic_cache_object_cache()->get_multiple( $keys, $group );
+	return cosmic_cache_object_cache()->get_multiple( $keys, $group, $force );
 }
 
-function wp_cache_set_multiple( $data, $group = '', $expire = 0 ) {
+function wp_cache_set_multiple( array $data, $group = '', $expire = 0 ) {
 	return cosmic_cache_object_cache()->set_multiple( $data, $group, $expire );
 }
 
-function wp_cache_add_multiple( $data, $group = '', $expire = 0 ) {
+function wp_cache_add_multiple( array $data, $group = '', $expire = 0 ) {
 	return cosmic_cache_object_cache()->add_multiple( $data, $group, $expire );
 }
 
@@ -1271,6 +1762,10 @@ function wp_cache_replace( $key, $data, $group = '', $expire = 0 ) {
 
 function wp_cache_delete( $key, $group = '' ) {
 	return cosmic_cache_object_cache()->delete( $key, $group );
+}
+
+function wp_cache_delete_multiple( array $keys, $group = '' ) {
+	return cosmic_cache_object_cache()->delete_multiple( $keys, $group );
 }
 
 function wp_cache_flush() {
@@ -1317,7 +1812,7 @@ function wp_cache_supports( $feature ) {
  * Deprecated alias kept for legacy plugins.
  */
 function wp_cache_reset() {
-	cosmic_cache_object_cache()->init();
+	cosmic_cache_object_cache()->reset();
 }
 
 /* COSMIC_OC_CONFIG */

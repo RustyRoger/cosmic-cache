@@ -177,6 +177,11 @@ final class Plugin {
 		}
 
 		$object = WP_CONTENT_DIR . '/object-cache.php';
+		if ( ! is_link( $object ) ) {
+			// Drop the persistent object-cache namespace before removing the
+			// drop-in so no orphaned keys survive deactivation (OC-7).
+			\CosmicCache\ObjectCache\DropInGenerator::flush_active( Config::load() );
+		}
 		if ( is_file( $object ) && ! is_link( $object ) && \CosmicCache\ObjectCache\Status::dropin_is_cosmic() ) {
 			@unlink( $object );
 		}
@@ -372,7 +377,9 @@ final class Plugin {
 			}
 
 			// Object-cache drop-in lifecycle.
-			ObjectCache\DropInGenerator::generate( $settings );
+			if ( ! ObjectCache\DropInGenerator::generate( $settings ) && ! empty( $settings['object_cache_enabled'] ) ) {
+				set_transient( 'cosmic_cache_notice', 'object_cache_dropin_failed', 300 );
+			}
 
 			// Preload cron (reschedule when its interval changes).
 			$interval_changed = $this->setting_changed( 'preload_interval', $old, $new );

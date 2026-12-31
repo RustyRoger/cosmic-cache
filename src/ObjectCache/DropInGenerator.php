@@ -43,15 +43,27 @@ final class DropInGenerator {
 		$backend = strtolower( trim( (string) ( $settings['object_cache_backend'] ?? 'redis' ) ) );
 		if ( ! in_array( $backend, array( 'redis', 'apcu' ), true ) ) {
 			\CosmicCache\Config::debug( 'object-cache', 'Unknown object-cache backend requested; refusing to generate drop-in' );
+			if ( Status::dropin_is_cosmic() ) {
+				self::flush_active( $settings );
+				self::remove_if_cosmic();
+			}
 			return false;
 		}
 
 		if ( 'redis' === $backend && ! class_exists( 'Redis' ) ) {
 			\CosmicCache\Config::debug( 'object-cache', 'Redis backend requested but ext-redis is not installed' );
+			if ( Status::dropin_is_cosmic() ) {
+				self::flush_active( $settings );
+				self::remove_if_cosmic();
+			}
 			return false;
 		}
-		if ( 'apcu' === $backend && ! function_exists( 'apcu_fetch' ) ) {
-			\CosmicCache\Config::debug( 'object-cache', 'APCu backend requested but ext-apcu is not installed' );
+		if ( 'apcu' === $backend && ! Status::apcuAvailable() ) {
+			\CosmicCache\Config::debug( 'object-cache', 'APCu backend requested but ext-apcu is not installed or disabled' );
+			if ( Status::dropin_is_cosmic() ) {
+				self::flush_active( $settings );
+				self::remove_if_cosmic();
+			}
 			return false;
 		}
 
@@ -62,12 +74,17 @@ final class DropInGenerator {
 			return false;
 		}
 
+		$existing = $existing_is_cosmic ? Status::dropin_config() : array(
+			'backend'  => '',
+			'prefix'   => '',
+			'host'     => '',
+			'port'     => 0,
+			'database' => -1,
+			'timeout'  => 0.0,
+		);
 		$old_prefixes = array();
-		if ( $existing_is_cosmic ) {
-			$existing_prefix = self::existing_prefix();
-			if ( '' !== $existing_prefix ) {
-				$old_prefixes[] = $existing_prefix;
-			}
+		if ( '' !== $existing['prefix'] ) {
+			$old_prefixes[] = $existing['prefix'];
 		}
 		// Always include the pre-versioning (1.1.x) prefix for this site so an
 		// upgrade from a drop-in that predates the key format is cleaned too.
@@ -107,35 +124,28 @@ final class DropInGenerator {
 			// must drop the old namespace (D-8). Flush every distinct prefix
 			// with a colon boundary so adjacent sites are never touched.
 			$to_flush = array_unique( array_merge( $old_prefixes, array( $config['prefix'] ) ) );
+			$old_conn = array();
+			if ( '' !== $existing['backend'] && '' !== $existing['host'] ) {
+				$old_conn = array(
+					'object_cache_host'     => $existing['host'],
+					'object_cache_port'     => $existing['port'],
+					'object_cache_database' => $existing['database'],
+					'object_cache_timeout'  => $existing['timeout'],
+				);
+			}
 			foreach ( $to_flush as $prefix ) {
-				self::flush_prefix( $prefix, $settings );
+				$is_current     = $prefix === $config['prefix'];
+				$flush_backend  = $is_current
+					? $backend
+					: ( '' !== $existing['backend'] ? $existing['backend'] : $backend );
+				$flush_settings = $is_current || empty( $old_conn )
+					? $settings
+					: array_merge( $settings, $old_conn );
+				self::flush_prefix( $prefix, $flush_settings, $flush_backend );
 			}
 		}
 
 		return $ok;
-	}
-
-	/**
-	 * Extract the prefix baked into an existing Cosmic drop-in, if present.
-	 *
-	 * @return string
-	 */
-	private static function existing_prefix(): string {
-		$file = WP_CONTENT_DIR . '/object-cache.php';
-		if ( ! is_file( $file ) ) {
-			return '';
-		}
-		$contents = (string) @file_get_contents( $file );
-		if ( false === strpos( $contents, 'COSMIC_CACHE_GENERATED' ) ) {
-			return '';
-		}
-		if ( ! preg_match( '/\$cosmic_config\s*=\s*array\s*\(\s*(.*?)\s*\);/s', $contents, $matches ) ) {
-			return '';
-		}
-		if ( preg_match( '/[\'"]prefix[\'"]\s*=>\s*[\'"]([^\'"]*)[\'"]/', $matches[1], $prefix ) ) {
-			return (string) $prefix[1];
-		}
-		return '';
 	}
 
 	/**
@@ -156,30 +166,85 @@ final class DropInGenerator {
 	}
 
 	/**
-	 * Delete every key under the given prefix in the Redis backend.
+	 * Flush the object-cache namespace(s) owned by Cosmic Cache for these
+	 * settings (current + legacy prefixes, or the prefix baked in the active
+	 * Cosmic drop-in). Used on deactivate/uninstall (OC-7) and regeneration.
+	 *
+	 * @param array<string,mixed> $settings
+	 * @return bool True when no flush was needed or every flush succeeded.
+	 */
+	public static function flush_active( array $settings ): bool {
+		$existing = Status::dropin_config();
+		if ( Status::dropin_exists() && ! Status::dropin_is_cosmic() ) {
+			// Foreign drop-in: its keys are not ours to delete.
+			return true;
+		}
+
+		$prefixes = array();
+		if ( '' !== $existing['prefix'] ) {
+			$prefixes[] = $existing['prefix'];
+		}
+		if ( ! empty( $settings['object_cache_enabled'] ) || '' !== $existing['prefix'] ) {
+			$prefixes[] = self::prefix( $settings );
+			$prefixes[] = self::legacy_prefix( $settings );
+		}
+		$prefixes = array_values( array_unique( array_filter( $prefixes ) ) );
+		if ( empty( $prefixes ) ) {
+			return true;
+		}
+
+		$backend = '' !== $existing['backend']
+			? $existing['backend']
+			: strtolower( trim( (string) ( $settings['object_cache_backend'] ?? 'redis' ) ) );
+		$flush_settings = $settings;
+		if ( '' !== $existing['prefix'] && '' !== $existing['backend'] && '' !== $existing['host'] ) {
+			$flush_settings = array_merge(
+				$settings,
+				array(
+					'object_cache_host'     => $existing['host'],
+					'object_cache_port'     => $existing['port'],
+					'object_cache_database' => $existing['database'],
+					'object_cache_timeout'  => $existing['timeout'],
+				)
+			);
+		}
+		$ok = true;
+		foreach ( $prefixes as $prefix ) {
+			if ( ! self::flush_prefix( $prefix, $flush_settings, $backend, true ) ) {
+				$ok = false;
+			}
+		}
+		return $ok;
+	}
+
+	/**
+	 * Delete every key under the given prefix in the Redis/APCu backend.
 	 *
 	 * Runs with a throwaway connection so it also works when the drop-in was
 	 * not loaded (e.g. right after activation re-creates it).
 	 *
 	 * @param string               $prefix
 	 * @param array<string,mixed>  $settings
-	 * @return void
+	 * @param string|null          $backend  Override backend (defaults to settings).
+	 * @param bool                 $quiet    Suppress debug log on failure.
+	 * @return bool
 	 */
-	private static function flush_prefix( string $prefix, array $settings ): void {
-		$backend = strtolower( trim( (string) ( $settings['object_cache_backend'] ?? 'redis' ) ) );
+	private static function flush_prefix( string $prefix, array $settings, ?string $backend = null, bool $quiet = false ): bool {
+		$backend = null !== $backend && '' !== $backend
+			? strtolower( trim( $backend ) )
+			: strtolower( trim( (string) ( $settings['object_cache_backend'] ?? 'redis' ) ) );
 		if ( 'apcu' === $backend ) {
-			self::flush_apcu_prefix( $prefix );
-			return;
+			return self::flush_apcu_prefix( $prefix, $quiet );
 		}
 
 		$error = null;
 		$conn  = RedisConnection::connection( $settings );
 		$redis = RedisConnection::connect( $settings, max( 0.5, $conn['timeout'] ), $error );
 		if ( null === $redis ) {
-			if ( class_exists( 'Redis' ) ) {
+			if ( ! $quiet && class_exists( 'Redis' ) ) {
 				\CosmicCache\Config::debug( 'object-cache', 'Could not flush prefix on drop-in regeneration: ' . (string) $error );
 			}
-			return;
+			return false;
 		}
 		try {
 			$pattern = addcslashes( $prefix, '\\*?[]' ) . ':*';
@@ -188,10 +253,11 @@ final class DropInGenerator {
 			do {
 				$batch = $redis->scan( $it, $pattern, 500 );
 				if ( false === $batch ) {
-					break;
+					$redis->close();
+					return false;
 				}
 				if ( $batch ) {
-					$keys = array_merge( $keys, $batch );
+					$keys = array_merge( $keys, (array) $batch );
 				}
 			} while ( 0 !== (int) $it );
 
@@ -199,8 +265,12 @@ final class DropInGenerator {
 				$redis->del( $keys );
 			}
 			$redis->close();
+			return true;
 		} catch ( \Throwable $e ) {
-			\CosmicCache\Config::debug( 'object-cache', 'Could not flush prefix on drop-in regeneration: ' . $e->getMessage() );
+			if ( ! $quiet ) {
+				\CosmicCache\Config::debug( 'object-cache', 'Could not flush prefix on drop-in regeneration: ' . $e->getMessage() );
+			}
+			return false;
 		}
 	}
 
@@ -209,11 +279,15 @@ final class DropInGenerator {
 	 * boundary used by the drop-in.
 	 *
 	 * @param string $prefix
-	 * @return void
+	 * @param bool   $quiet
+	 * @return bool
 	 */
-	private static function flush_apcu_prefix( string $prefix ): void {
-		if ( ! function_exists( 'apcu_delete' ) ) {
-			return;
+	private static function flush_apcu_prefix( string $prefix, bool $quiet = false ): bool {
+		if ( ! function_exists( 'apcu_delete' ) || ! Status::apcuAvailable() ) {
+			if ( ! $quiet ) {
+				\CosmicCache\Config::debug( 'object-cache', 'Could not flush prefix on drop-in regeneration: APCu unavailable' );
+			}
+			return false;
 		}
 		$regex = '/^' . preg_quote( $prefix . ':', '/' ) . '/';
 		if ( class_exists( 'APCUIterator' ) ) {
@@ -223,7 +297,7 @@ final class DropInGenerator {
 					apcu_delete( (string) $entry['key'] );
 				}
 			}
-			return;
+			return true;
 		}
 		if ( function_exists( 'apcu_cache_info' ) ) {
 			$info = apcu_cache_info();
@@ -234,7 +308,9 @@ final class DropInGenerator {
 					}
 				}
 			}
+			return true;
 		}
+		return false;
 	}
 
 	/**

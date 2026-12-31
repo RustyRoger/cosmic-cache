@@ -106,6 +106,60 @@ namespace CosmicCache\Tests { // phpcs:ignore
 		/**
 		 * @runInSeparateProcess
 		 */
+		public function test_uninstall_flushes_apcu_object_cache_namespace_before_removing_dropin(): void {
+			$base = sys_get_temp_dir() . '/cosmic-uninst-' . bin2hex( random_bytes( 4 ) );
+			$root = $base . '/cache';
+			mkdir( $root, 0755, true );
+			file_put_contents( $root . '/.htaccess', "# Cosmic Cache: never serve the cache root directly.\n" );
+
+			$GLOBALS['table_prefix'] = 'wp_';
+			$dropin                  = WP_CONTENT_DIR . '/object-cache.php';
+			@mkdir( WP_CONTENT_DIR, 0777, true );
+			file_put_contents(
+				$dropin,
+				"<?php\n/* COSMIC_CACHE_GENERATED */\n\$cosmic_config = array (\n"
+				. "  'backend' => 'apcu',\n  'prefix' => 'cosmic_v2_old',\n"
+				. "  'host' => '127.0.0.1',\n  'port' => 6379,\n"
+				. "  'database' => 0,\n  'timeout' => 0.2,\n);\n"
+			);
+			$current = 'cosmic_v2_' . substr( md5( 'wp|wp_' ), 0, 16 );
+			$GLOBALS['cosmic_test_apcu_enabled'] = true;
+			$GLOBALS['cosmic_test_apcu_store']   = array(
+				'cosmic_v2_old:1:g:k'  => array( 'value' => 'old', 'expire' => 0 ),
+				$current . ':1:g:k'    => array( 'value' => 'cur', 'expire' => 0 ),
+				'cosmic_wp:1:g:k'      => array( 'value' => 'legacy', 'expire' => 0 ),
+				'cosmic_v2_old2:1:g:k' => array( 'value' => 'neighbor', 'expire' => 0 ),
+			);
+			$GLOBALS['cosmic_test_options'] = array(
+				'cosmic_cache_settings' => array(
+					'object_cache_enabled' => true,
+					'object_cache_backend' => 'apcu',
+					'object_cache_prefix'  => '',
+				),
+			);
+			$GLOBALS['cosmic_test_transients'] = array();
+			$GLOBALS['cosmic_test_cron']       = array();
+
+			try {
+				$this->runUninstall( $root );
+				$this->assertFileDoesNotExist( $dropin );
+				$this->assertDirectoryDoesNotExist( $root );
+				$this->assertSame(
+					array( 'cosmic_v2_old2:1:g:k' => array( 'value' => 'neighbor', 'expire' => 0 ) ),
+					$GLOBALS['cosmic_test_apcu_store']
+				);
+			} finally {
+				@unlink( $dropin );
+				$GLOBALS['cosmic_test_apcu_enabled'] = false;
+				$GLOBALS['cosmic_test_apcu_store']   = array();
+				$GLOBALS['cosmic_test_apcu_ttls']    = array();
+				@rmdir( $base );
+			}
+		}
+
+		/**
+		 * @runInSeparateProcess
+		 */
 		public function test_uninstall_skips_cache_root_without_cosmic_marker(): void {
 			$base = sys_get_temp_dir() . '/cosmic-uninst-' . bin2hex( random_bytes( 4 ) );
 			$root = $base . '/cache';

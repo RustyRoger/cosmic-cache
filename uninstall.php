@@ -132,6 +132,271 @@ function cosmic_cache_uninstall_site_data(): void {
 	}
 }
 
+/**
+ * Read a Redis connection option from a wp-config.php constant or an
+ * environment variable (same COSMIC_CACHE_REDIS_* names as the plugin).
+ *
+ * @param string $name Option name without prefix.
+ * @return mixed
+ */
+function cosmic_cache_uninstall_env_constant( string $name ) {
+	$key = 'COSMIC_CACHE_REDIS_' . $name;
+	if ( defined( $key ) ) {
+		return constant( $key );
+	}
+	$value = getenv( $key );
+	if ( false !== $value ) {
+		return $value;
+	}
+	if ( isset( $_ENV[ $key ] ) ) {
+		return $_ENV[ $key ];
+	}
+	if ( isset( $_SERVER[ $key ] ) ) {
+		return $_SERVER[ $key ];
+	}
+	return null;
+}
+
+/**
+ * Parse the config baked into a Cosmic-generated object-cache drop-in.
+ *
+ * @param string $contents Drop-in file contents.
+ * @return array{backend:string,prefix:string,host:string,port:int,database:int,timeout:float}
+ */
+function cosmic_cache_uninstall_parse_dropin_config( string $contents ): array {
+	$result = array(
+		'backend'  => '',
+		'prefix'   => '',
+		'host'     => '',
+		'port'     => 0,
+		'database' => -1,
+		'timeout'  => 0.0,
+	);
+	if ( ! preg_match( '/\$cosmic_config\s*=\s*array\s*\(\s*(.*?)\s*\);/s', $contents, $matches ) ) {
+		return $result;
+	}
+	$config = $matches[1];
+	if ( preg_match( '/[\'"]backend[\'"]\s*=>\s*[\'"]([^\'"]*)[\'"]/', $config, $value ) ) {
+		$result['backend'] = strtolower( (string) $value[1] );
+	}
+	if ( preg_match( '/[\'"]prefix[\'"]\s*=>\s*[\'"]([^\'"]*)[\'"]/', $config, $value ) ) {
+		$result['prefix'] = (string) $value[1];
+	}
+	if ( preg_match( '/[\'"]host[\'"]\s*=>\s*[\'"]([^\'"]*)[\'"]/', $config, $value ) ) {
+		$result['host'] = (string) $value[1];
+	}
+	if ( preg_match( '/[\'"]port[\'"]\s*=>\s*(\d+)/', $config, $value ) ) {
+		$result['port'] = (int) $value[1];
+	}
+	if ( preg_match( '/[\'"]database[\'"]\s*=>\s*(\d+)/', $config, $value ) ) {
+		$result['database'] = (int) $value[1];
+	}
+	if ( preg_match( '/[\'"]timeout[\'"]\s*=>\s*([0-9.]+)/', $config, $value ) ) {
+		$result['timeout'] = (float) $value[1];
+	}
+	return $result;
+}
+
+/**
+ * Flush every key under a prefix in APCu (colon boundary, no global purge).
+ *
+ * @param string $prefix
+ * @return void
+ */
+function cosmic_cache_uninstall_flush_apcu_prefix( string $prefix ): void {
+	if ( ! function_exists( 'apcu_enabled' ) || ! apcu_enabled() || ! function_exists( 'apcu_delete' ) ) {
+		return;
+	}
+	$regex = '/^' . preg_quote( $prefix . ':', '/' ) . '/';
+	if ( class_exists( 'APCUIterator' ) ) {
+		foreach ( new APCUIterator( $regex, APC_ITER_KEY ) as $entry ) {
+			if ( isset( $entry['key'] ) ) {
+				apcu_delete( (string) $entry['key'] );
+			}
+		}
+		return;
+	}
+	if ( function_exists( 'apcu_cache_info' ) ) {
+		$info = apcu_cache_info();
+		if ( is_array( $info ) && isset( $info['cache_list'] ) && is_array( $info['cache_list'] ) ) {
+			foreach ( $info['cache_list'] as $entry ) {
+				if ( isset( $entry['info'] ) && preg_match( $regex, (string) $entry['info'] ) ) {
+					apcu_delete( (string) $entry['info'] );
+				}
+			}
+		}
+	}
+}
+
+/**
+ * Flush every key under a prefix in Redis using a throwaway connection.
+ *
+ * @param string               $prefix Prefix without trailing colon.
+ * @param array<string,mixed>  $conn   Resolved connection settings.
+ * @return void
+ */
+function cosmic_cache_uninstall_flush_redis_prefix( string $prefix, array $conn ): void {
+	if ( ! class_exists( 'Redis' ) ) {
+		return;
+	}
+	try {
+		$redis = new \Redis();
+		if ( defined( 'Redis::OPT_READ_TIMEOUT' ) ) {
+			$redis->setOption( constant( 'Redis::OPT_READ_TIMEOUT' ), (float) $conn['timeout'] );
+		}
+		if ( ! empty( $conn['tls'] ) && defined( 'Redis::OPT_SSL_CONTEXT' ) ) {
+			$redis->setOption(
+				constant( 'Redis::OPT_SSL_CONTEXT' ),
+				array(
+					'verify_peer'      => true,
+					'verify_peer_name' => true,
+				)
+			);
+		}
+		if ( ! $redis->connect( (string) $conn['connect_host'], (int) $conn['port'], (float) $conn['timeout'] ) ) {
+			return;
+		}
+		if ( '' !== $conn['username'] || '' !== $conn['password'] ) {
+			$auth = '' !== $conn['username']
+				? array( $conn['username'], $conn['password'] )
+				: $conn['password'];
+			if ( false === $redis->auth( $auth ) ) {
+				return;
+			}
+		}
+		if ( (int) $conn['database'] > 0 && false === $redis->select( (int) $conn['database'] ) ) {
+			return;
+		}
+		$pattern = addcslashes( $prefix, '\\*?[]' ) . ':*';
+		$it      = null;
+		do {
+			$batch = $redis->scan( $it, $pattern, 500 );
+			if ( false === $batch ) {
+				break;
+			}
+			if ( $batch ) {
+				$redis->del( $batch );
+			}
+		} while ( 0 !== (int) $it );
+		$redis->close();
+	} catch ( \Throwable $e ) {
+		// Best effort: uninstall continues even when the backend is down.
+	}
+}
+
+/**
+ * Delete the persistent object-cache namespace owned by Cosmic Cache before
+ * removing the drop-in and settings (OC-7). Works standalone (no autoloader)
+ * and never touches keys of a foreign drop-in.
+ *
+ * @return void
+ */
+function cosmic_cache_uninstall_flush_object_cache(): void {
+	$file     = WP_CONTENT_DIR . '/object-cache.php';
+	$contents = '';
+	if ( is_link( $file ) ) {
+		return;
+	}
+	if ( is_file( $file ) ) {
+		$raw = @file_get_contents( $file );
+		if ( ! is_string( $raw ) || false === strpos( $raw, 'COSMIC_CACHE_GENERATED' ) ) {
+			return;
+		}
+		$contents = $raw;
+	}
+
+	$baked    = cosmic_cache_uninstall_parse_dropin_config( $contents );
+	$settings = function_exists( 'get_option' ) ? get_option( 'cosmic_cache_settings', array() ) : array();
+	if ( ! is_array( $settings ) ) {
+		$settings = array();
+	}
+
+	$prefixes = array();
+	if ( '' !== $baked['prefix'] ) {
+		$prefixes[] = $baked['prefix'];
+	}
+	if ( ! empty( $settings['object_cache_enabled'] ) || '' !== $baked['prefix'] ) {
+		$override = trim( (string) ( $settings['object_cache_prefix'] ?? '' ) );
+		$override = preg_replace( '/[^A-Za-z0-9_.\-]/', '', $override ) ?? '';
+		$override = substr( $override, 0, 64 );
+
+		$db                      = defined( 'DB_NAME' ) ? (string) DB_NAME : 'wp';
+		$db_hash                 = '' !== $db ? $db : 'wp';
+		$table_prefix            = isset( $GLOBALS['table_prefix'] ) ? (string) $GLOBALS['table_prefix'] : 'wp_';
+		$current_v2              = '' !== $override
+			? 'cosmic_v2_' . $override
+			: 'cosmic_v2_' . substr( md5( $db_hash . '|' . $table_prefix ), 0, 16 );
+		$legacy_db               = preg_replace( '/[^A-Za-z0-9_.\-]/', '', $db ) ?? '';
+		$legacy                  = 'cosmic_' . ( '' !== $override ? $override : ( '' !== $legacy_db ? $legacy_db : 'wp' ) );
+		$prefixes[]              = $current_v2;
+		$prefixes[]              = $legacy;
+	}
+	$prefixes = array_values( array_unique( array_filter( $prefixes ) ) );
+	if ( ! $prefixes ) {
+		return;
+	}
+
+	$backend = '' !== $baked['backend']
+		? $baked['backend']
+		: strtolower( trim( (string) ( $settings['object_cache_backend'] ?? 'redis' ) ) );
+	if ( ! in_array( $backend, array( 'redis', 'apcu' ), true ) ) {
+		$backend = 'redis';
+	}
+
+	if ( 'apcu' === $backend ) {
+		foreach ( $prefixes as $prefix ) {
+			cosmic_cache_uninstall_flush_apcu_prefix( $prefix );
+		}
+		return;
+	}
+
+	$host = '' !== $baked['host']
+		? $baked['host']
+		: (string) ( $settings['object_cache_host'] ?? '127.0.0.1' );
+	$host = preg_match( '/^[A-Za-z0-9._:\-\[\]]+$/', $host ) ? strtolower( $host ) : '127.0.0.1';
+	$port = $baked['port'] > 0 ? $baked['port'] : (int) ( $settings['object_cache_port'] ?? 6379 );
+	$port = ( $port >= 1 && $port <= 65535 ) ? $port : 6379;
+
+	$database_override = cosmic_cache_uninstall_env_constant( 'DATABASE' );
+	if ( null !== $database_override && '' !== $database_override ) {
+		$database = (int) $database_override;
+	} elseif ( $baked['database'] >= 0 ) {
+		$database = $baked['database'];
+	} else {
+		$database = (int) ( $settings['object_cache_database'] ?? 0 );
+	}
+	$database = max( 0, min( 65535, $database ) );
+
+	$timeout = $baked['timeout'] > 0 ? $baked['timeout'] : (float) ( $settings['object_cache_timeout'] ?? 0.2 );
+	if ( $timeout < 0.05 || $timeout > 10.0 ) {
+		$timeout = 0.2;
+	}
+	$timeout = max( 0.5, $timeout );
+
+	$username = cosmic_cache_uninstall_env_constant( 'USERNAME' );
+	$password = cosmic_cache_uninstall_env_constant( 'PASSWORD' );
+	$tls_raw  = cosmic_cache_uninstall_env_constant( 'TLS' );
+	$username = is_scalar( $username ) ? trim( (string) $username ) : '';
+	$password = is_scalar( $password ) ? (string) $password : '';
+	$tls      = null !== $tls_raw && (bool) filter_var( $tls_raw, FILTER_VALIDATE_BOOLEAN );
+	$conn     = array(
+		'host'         => $host,
+		'port'         => $port,
+		'database'     => $database,
+		'timeout'      => $timeout,
+		'username'     => $username,
+		'password'     => $password,
+		'tls'          => $tls,
+		'connect_host' => $tls ? 'tls://' . preg_replace( '#^tls://#i', '', $host ) : $host,
+	);
+
+	foreach ( $prefixes as $prefix ) {
+		cosmic_cache_uninstall_flush_redis_prefix( $prefix, $conn );
+	}
+}
+
+cosmic_cache_uninstall_flush_object_cache();
+
 cosmic_cache_uninstall_dropin( WP_CONTENT_DIR . '/advanced-cache.php', 'Cosmic Cache — advanced-cache drop-in' );
 cosmic_cache_uninstall_dropin( WP_CONTENT_DIR . '/object-cache.php', 'COSMIC_CACHE_GENERATED' );
 

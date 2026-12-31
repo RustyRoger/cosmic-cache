@@ -353,6 +353,107 @@ namespace CosmicCache\Tests {
 			}
 		}
 
+		/**
+		 * @runInSeparateProcess
+		 */
+		public function test_deactivate_flushes_object_cache_namespace_before_removing_dropin(): void {
+			if ( ! class_exists( 'Redis' ) ) {
+				eval(
+					'class Redis {
+						const OPT_READ_TIMEOUT = 1;
+						public static $store = array();
+						public function setOption( $name, $value ) {}
+						public function connect( $host, $port, $timeout ) { return true; }
+						public function auth( $auth ) { return true; }
+						public function select( $db ) { return true; }
+						public function scan( &$it, $pattern, $count ) {
+							$it = null;
+							$regex = "#^" . str_replace( array( "\\\\*", "\\\\?" ), array( ".*", "." ), preg_quote( $pattern, "#" ) ) . "$#";
+							$out = array();
+							foreach ( array_keys( self::$store ) as $key ) {
+								if ( preg_match( $regex, $key ) ) {
+									$out[] = $key;
+								}
+							}
+							return $out;
+						}
+						public function del( $keys ) {
+							foreach ( (array) $keys as $key ) {
+								unset( self::$store[ $key ] );
+							}
+							return count( (array) $keys );
+						}
+						public function close() {}
+					}'
+				);
+			}
+			@mkdir( WP_CONTENT_DIR, 0777, true );
+			$file = WP_CONTENT_DIR . '/object-cache.php';
+			file_put_contents(
+				$file,
+				"<?php\n/* COSMIC_CACHE_GENERATED */\n\$cosmic_config = array (\n"
+				. "  'backend' => 'redis',\n  'prefix' => 'cosmic_v2_baked',\n"
+				. "  'host' => '127.0.0.1',\n  'port' => 6379,\n"
+				. "  'database' => 0,\n  'timeout' => 0.2,\n);\n"
+			);
+			\Redis::$store = array(
+				'cosmic_v2_baked:1:g:k'  => 'ours',
+				'cosmic_v2_baked2:1:g:k' => 'neighbor',
+			);
+
+			try {
+				Plugin::instance()->deactivate();
+				$this->assertFileDoesNotExist( $file );
+				$this->assertSame( array( 'cosmic_v2_baked2:1:g:k' => 'neighbor' ), \Redis::$store );
+			} finally {
+				@unlink( $file );
+			}
+		}
+
+		/**
+		 * @runInSeparateProcess
+		 */
+		public function test_sync_settings_sets_notice_when_object_cache_dropin_cannot_be_generated(): void {
+			$base = sys_get_temp_dir() . '/cosmic-sync-' . bin2hex( random_bytes( 4 ) );
+			if ( ! defined( 'COSMIC_CACHE_DIR' ) ) {
+				define( 'COSMIC_CACHE_DIR', $base . '/cache' );
+			}
+			$GLOBALS['cosmic_test_options']      = array();
+			$GLOBALS['cosmic_test_transients']   = array();
+			$GLOBALS['cosmic_test_apcu_enabled'] = false;
+			@unlink( WP_CONTENT_DIR . '/object-cache.php' );
+
+			$new = Config::sanitize(
+				array(
+					'object_cache_enabled' => true,
+					'object_cache_backend' => 'apcu',
+				)
+			);
+			$GLOBALS['cosmic_test_options'][ Config::OPTION_KEY ] = $new;
+
+			try {
+				Plugin::instance()->sync_settings( array(), $new );
+				$this->assertSame( 'object_cache_dropin_failed', get_transient( 'cosmic_cache_notice' ) );
+				$this->assertFileDoesNotExist( WP_CONTENT_DIR . '/object-cache.php' );
+			} finally {
+				$cleanup = static function ( string $dir ) use ( &$cleanup ): void {
+					if ( ! is_dir( $dir ) ) {
+						return;
+					}
+					foreach ( (array) scandir( $dir ) as $item ) {
+						if ( '.' === $item || '..' === $item ) {
+							continue;
+						}
+						$path = $dir . '/' . $item;
+						is_dir( $path ) ? $cleanup( $path ) : @unlink( $path );
+					}
+					@rmdir( $dir );
+				};
+				$cleanup( $base );
+				@unlink( WP_CONTENT_DIR . '/object-cache.php' );
+			}
+		}
+
 		public function test_object_cache_dropin_flush_is_prefix_scoped(): void {
 			$template = (string) file_get_contents( dirname( __DIR__, 2 ) . '/dropins/object-cache.php' );
 

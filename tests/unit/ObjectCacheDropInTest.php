@@ -216,7 +216,121 @@ namespace CosmicCache\Tests {
 			return (int) $this->store[ $id ];
 		}
 
+		public function pttl( $id ) {
+			if ( ! array_key_exists( $id, $this->store ) ) {
+				return -2;
+			}
+			return isset( $this->ttls[ $id ] ) && $this->ttls[ $id ] > 0 ? $this->ttls[ $id ] * 1000 : -1;
+		}
+
+		public function scan( &$it, $pattern, $count ) {
+			$this->calls[] = 'scan';
+			$it = 0;
+			$regex = '#' . str_replace( array( '\*', '\?' ), array( '.*', '.' ), preg_quote( $pattern, '#' ) ) . '#';
+			$out = array();
+			foreach ( array_keys( $this->store ) as $key ) {
+				if ( preg_match( $regex, $key ) ) {
+					$out[] = $key;
+				}
+			}
+			return $out;
+		}
+
 		public function close() {}
+	}
+
+	/**
+	 * Redis spy implementing MULTI/EXEC so pipelined delete_multiple() can be
+	 * verified without a real server.
+	 */
+	class RedisPipelineSpy extends RedisStoreSpy {
+		/** @var bool */
+		public $in_multi = false;
+		/** @var array<int,mixed> */
+		public $queued = array();
+		/** @var int */
+		public $multi_calls = 0;
+
+		public function multi( $mode = null ) {
+			$this->in_multi = true;
+			$this->queued  = array();
+			++$this->multi_calls;
+			return $this;
+		}
+
+		public function del( $ids ) {
+			if ( $this->in_multi ) {
+				$this->queued[] = $ids;
+				return $this;
+			}
+			return parent::del( $ids );
+		}
+
+		public function exec() {
+			$this->in_multi = false;
+			$results = array();
+			foreach ( $this->queued as $ids ) {
+				$results[] = parent::del( $ids );
+			}
+			$this->queued = array();
+			return $results;
+		}
+	}
+
+	/**
+	 * Redis spy supporting MULTI/EXEC writes for batched multiple operations.
+	 */
+	class RedisWriteBatchSpy extends RedisStoreSpy {
+		/** @var bool */
+		public $in_multi = false;
+		/** @var array<int,array> */
+		public $queued = array();
+		/** @var int */
+		public $multi_calls = 0;
+		public $last_set_options = null;
+
+		public function multi( $mode = null ) {
+			$this->in_multi = true;
+			$this->queued  = array();
+			++$this->multi_calls;
+			return $this;
+		}
+
+		public function set( $id, $value, $options = null ) {
+			if ( $this->in_multi ) {
+				$this->queued[] = array( 'set', array( $id, $value, $options ) );
+				return $this;
+			}
+			return parent::set( $id, $value, $options );
+		}
+
+		public function setex( $id, $ttl, $value ) {
+			if ( $this->in_multi ) {
+				$this->queued[] = array( 'setex', array( $id, $ttl, $value ) );
+				return $this;
+			}
+			return parent::setex( $id, $ttl, $value );
+		}
+
+		public function setnx( $id, $value ) {
+			if ( $this->in_multi ) {
+				$this->queued[] = array( 'setnx', array( $id, $value ) );
+				return $this;
+			}
+			return parent::setnx( $id, $value );
+		}
+
+		public function exec() {
+			$this->in_multi = false;
+			$results = array();
+			foreach ( $this->queued as $item ) {
+				$method           = $item[0];
+				$args             = $item[1];
+				$results[]        = parent::{$method}( ...$args );
+			}
+			$this->queued = array();
+			return $results;
+		}
 	}
 
 	class ObjectCacheDropInTest extends TestCase {
@@ -360,7 +474,7 @@ namespace CosmicCache\Tests {
 			$this->assertTrue( $cache->flush_group( 'foo' ) );
 
 			$this->assertSame( array( 't:g:foo:*', 't:*:foo:*' ), $redis->scan_patterns );
-			$this->assertSame( array( array( 't:g:foo:k1', 't:1:foo:k2' ) ), $redis->del_calls );
+			$this->assertSame( array( array( 't:g:foo:k1' ), array( 't:1:foo:k2' ) ), $redis->del_calls );
 			$this->assertSame( array( 't:g:bar:k3' ), $redis->store );
 		}
 
@@ -495,10 +609,11 @@ namespace CosmicCache\Tests {
 			$this->assertTrue( $cache->flush_group( 'foo' ) );
 
 			$this->assertSame( array( 't:g:foo:*', 't:*:foo:*' ), array_values( array_unique( $redis->scan_patterns ) ) );
-			$this->assertCount( 1, $redis->del_calls );
+			// Keys are deleted batch-by-batch while scanning (OC-14).
+			$this->assertCount( 4, $redis->del_calls );
 			$this->assertSame(
 				array( 't:g:foo:k1', 't:g:foo:k2', 't:g:foo:k3', 't:g:foo:k4', 't:1:foo:k5', 't:1:foo:k6', 't:1:foo:k7' ),
-				$redis->del_calls[0]
+				array_merge( ...$redis->del_calls )
 			);
 			$this->assertSame( array( 't:g:bar:x' ), $redis->store );
 		}
@@ -844,6 +959,194 @@ namespace CosmicCache\Tests {
 
 			$this->assertTrue( wp_cache_flush_runtime() );
 			$this->assertFalse( $cache->get( 'k', 'g' ) );
+		}
+
+		public function test_redis_multiple_writes_are_batched_and_preserve_order_and_errors(): void {
+			$redis = new RedisWriteBatchSpy();
+			$cache = new \CosmicCache_ObjectCache( array( 'backend' => 'array', 'prefix' => 't' ) );
+			$cache = $this->attach_redis( $cache, $redis );
+
+			$result = $cache->set_multiple(
+				array(
+					'a'   => 1,
+					'bad' => static function () {
+						return 1;
+					},
+					'b'   => 2,
+				),
+				'g',
+				30
+			);
+			$this->assertSame( array( 'a' => true, 'bad' => false, 'b' => true ), $result );
+			$this->assertSame( 1, $redis->multi_calls );
+			$this->assertSame( array( 30, 30 ), array_values( $redis->ttls ) );
+			$this->assertCount( 2, $redis->store );
+
+			$result = $cache->add_multiple( array( 'a' => 9, 'c' => 3 ), 'g', 15 );
+			$this->assertSame( array( 'a' => false, 'c' => true ), $result );
+			$this->assertSame( 2, $redis->multi_calls );
+			$this->assertCount( 3, $redis->store );
+
+			$cache->flush_runtime();
+			$this->assertSame( 1, $cache->get( 'a', 'g' ) );
+			$this->assertSame( 3, $cache->get( 'c', 'g' ) );
+		}
+
+		public function test_non_persistent_expired_entries_behave_as_absent(): void {
+			$cache = new \CosmicCache_ObjectCache( array( 'backend' => 'array', 'prefix' => 't' ) );
+			$cache->add_non_persistent_groups( array( 'np' ) );
+
+			$key_method = new \ReflectionMethod( \CosmicCache_ObjectCache::class, 'build_key' );
+			$key_method->setAccessible( true );
+			$id = $key_method->invoke( $cache, 'k', 'np' );
+
+			$prop = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'cache' );
+			$prop->setAccessible( true );
+			$expire_entry = static function ( \CosmicCache_ObjectCache $c, string $id, $value ) use ( $prop ): void {
+				$store        = $prop->getValue( $c );
+				$store[ $id ] = array(
+					'data'   => $value,
+					'expire' => time() - 1,
+				);
+				$prop->setValue( $c, $store );
+			};
+
+			$expire_entry( $cache, $id, 'old' );
+			$this->assertTrue( $cache->add( 'k', 'new', 'np' ) );
+			$this->assertSame( 'new', $cache->get( 'k', 'np' ) );
+
+			$expire_entry( $cache, $id, 'old' );
+			$this->assertFalse( $cache->replace( 'k', 'newer', 'np' ) );
+			$expire_entry( $cache, $id, 'old' );
+			$this->assertFalse( $cache->delete( 'k', 'np' ) );
+		}
+
+		public function test_objects_are_cloned_on_write_and_read(): void {
+			$cache = new \CosmicCache_ObjectCache( array( 'backend' => 'array', 'prefix' => 't' ) );
+			$cache->add_non_persistent_groups( array( 'np' ) );
+
+			foreach ( array( 'np', 'persistent' ) as $group ) {
+				$original = (object) array( 'a' => 1 );
+				$cache->set( 'o', $original, $group );
+				$original->a = 2;
+
+				$read = $cache->get( 'o', $group );
+				$this->assertSame( 1, $read->a );
+				$read->a = 3;
+
+				$again = $cache->get( 'o', $group );
+				$this->assertSame( 1, $again->a );
+			}
+		}
+
+		public function test_delete_multiple_api_and_redis_pipeline(): void {
+			$cache = new \CosmicCache_ObjectCache( array( 'backend' => 'array', 'prefix' => 't' ) );
+			$GLOBALS['cosmic_object_cache'] = $cache;
+
+			$this->assertTrue( function_exists( 'wp_cache_delete_multiple' ) );
+			$this->assertTrue( $cache->supports( 'delete_multiple' ) );
+
+			$cache->set( 'a', 1, 'g' );
+			$cache->set( 'b', 2, 'g' );
+			$result = wp_cache_delete_multiple( array( 'a', 'b', 'missing' ), 'g' );
+			$this->assertSame( array( 'a' => true, 'b' => true, 'missing' => false ), $result );
+			$this->assertFalse( $cache->get( 'a', 'g' ) );
+			$this->assertFalse( $cache->get( 'b', 'g' ) );
+
+			$redis = new RedisPipelineSpy();
+			$rcache = $this->redis_cache();
+			$set = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'redis' );
+			$set->setAccessible( true );
+			$set->setValue( $rcache, $redis );
+			$rcache->set( 'x', 1, 'g' );
+			$rcache->set( 'y', 2, 'g' );
+
+			$results = $rcache->delete_multiple( array( 'x', 'y', 'nope' ), 'g' );
+			$this->assertSame( array( 'x' => true, 'y' => true, 'nope' => false ), $results );
+			$this->assertSame( 1, $redis->multi_calls );
+		}
+
+		public function test_close_returns_true_and_invalid_keys_are_rejected(): void {
+			$cache = new \CosmicCache_ObjectCache( array( 'backend' => 'array', 'prefix' => 't' ) );
+			$GLOBALS['cosmic_object_cache'] = $cache;
+
+			$this->assertTrue( wp_cache_close() );
+			foreach ( array( '', '   ', array( 'x' ) ) as $bad ) {
+				$this->assertFalse( $cache->set( $bad, 'v', 'g' ) );
+				$this->assertFalse( $cache->add( $bad, 'v', 'g' ) );
+				$this->assertFalse( $cache->replace( $bad, 'v', 'g' ) );
+				$this->assertFalse( $cache->delete( $bad, 'g' ) );
+				$found = true;
+				$this->assertFalse( $cache->get( $bad, 'g', false, $found ) );
+				$this->assertFalse( $found );
+			}
+		}
+
+		public function test_apcu_backend_requires_enabled_and_roundtrips(): void {
+			$GLOBALS['cosmic_test_apcu_enabled'] = false;
+			$GLOBALS['cosmic_test_apcu_store']   = array();
+			try {
+				$disabled = new \CosmicCache_ObjectCache( array( 'backend' => 'apcu', 'prefix' => 't' ) );
+				$prop = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'backend' );
+				$prop->setAccessible( true );
+				$this->assertSame( 'array', $prop->getValue( $disabled ) );
+
+				$GLOBALS['cosmic_test_apcu_enabled'] = true;
+				$cache = new \CosmicCache_ObjectCache( array( 'backend' => 'apcu', 'prefix' => 't' ) );
+				$this->assertSame( 'apcu', $prop->getValue( $cache ) );
+				$this->assertTrue( $cache->set( 'k', 'v', 'g' ) );
+				$this->assertSame( 'v', $cache->get( 'k', 'g' ) );
+				$this->assertTrue( $cache->flush_group( 'g' ) );
+				$this->assertFalse( $cache->get( 'k', 'g' ) );
+			} finally {
+				$GLOBALS['cosmic_test_apcu_enabled'] = false;
+				$GLOBALS['cosmic_test_apcu_store']   = array();
+			}
+		}
+
+		public function test_runtime_cache_serves_repeated_reads_and_respects_force(): void {
+			$redis = new RedisStoreSpy();
+			$cache = $this->redis_cache();
+			$set   = new \ReflectionProperty( \CosmicCache_ObjectCache::class, 'redis' );
+			$set->setAccessible( true );
+			$set->setValue( $cache, $redis );
+
+			$cache->set( 'k', 'v', 'g' );
+			$cache->flush_runtime();
+			$redis->calls = array();
+
+			$found = null;
+			$this->assertSame( 'v', $cache->get( 'k', 'g', false, $found ) );
+			$this->assertTrue( $found );
+			$this->assertSame( 'v', $cache->get( 'k', 'g', false, $found ) );
+			$this->assertSame( 1, count( array_keys( $redis->calls, 'get', true ) ) );
+
+			$this->assertSame( 'v', $cache->get( 'k', 'g', true, $found ) );
+			$this->assertSame( 2, count( array_keys( $redis->calls, 'get', true ) ) );
+		}
+
+		public function test_decode_allowed_classes_filter_runs_once_per_request(): void {
+			$method = new \ReflectionMethod( \CosmicCache_ObjectCache::class, 'decode' );
+			$method->setAccessible( true );
+			$cache  = new \CosmicCache_ObjectCache( array( 'backend' => 'array', 'prefix' => 't' ) );
+			$calls  = 0;
+
+			GLOBALS_filters_clear();
+			add_filter(
+				'cosmic_cache_object_cache_allowed_classes',
+				static function ( $allowed ) use ( &$calls ) {
+					++$calls;
+					return true;
+				}
+			);
+			try {
+				$encoded = serialize( new \CosmicCache\Tests\GadgetPayload() );
+				$method->invoke( $cache, $encoded );
+				$method->invoke( $cache, $encoded );
+				$this->assertSame( 1, $calls );
+			} finally {
+				GLOBALS_filters_clear();
+			}
 		}
 
 		public function test_accessor_falls_back_to_array_cache_when_uninitialized(): void {

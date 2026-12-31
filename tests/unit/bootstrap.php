@@ -377,3 +377,116 @@ if ( ! function_exists( 'is_wp_error' ) ) {
 		return $thing instanceof WP_Error;
 	}
 }
+
+/*
+ * Minimal in-memory APCu test double. Disabled by default (apcu_enabled()
+ * returns false) so tests that expect APCu to be unavailable stay accurate;
+ * tests that exercise the APCu path set $GLOBALS['cosmic_test_apcu_enabled'].
+ */
+if ( ! function_exists( 'apcu_enabled' ) ) {
+	function apcu_enabled() {
+		return ! empty( $GLOBALS['cosmic_test_apcu_enabled'] );
+	}
+}
+
+if ( ! function_exists( 'apcu_fetch' ) ) {
+	function apcu_fetch( $key, &$success = null ) {
+		$success = false;
+		if ( ! apcu_enabled() ) {
+			return false;
+		}
+		$store = isset( $GLOBALS['cosmic_test_apcu_store'] ) ? $GLOBALS['cosmic_test_apcu_store'] : array();
+		if ( ! isset( $store[ $key ] ) ) {
+			return false;
+		}
+		if ( $store[ $key ]['expire'] > 0 && time() > $store[ $key ]['expire'] ) {
+			unset( $GLOBALS['cosmic_test_apcu_store'][ $key ] );
+			return false;
+		}
+		$success = true;
+		return $store[ $key ]['value'];
+	}
+}
+
+if ( ! function_exists( 'apcu_store' ) ) {
+	function apcu_store( $key, $var, $ttl = 0 ) {
+		if ( ! apcu_enabled() ) {
+			return false;
+		}
+		if ( ! isset( $GLOBALS['cosmic_test_apcu_store'] ) || ! is_array( $GLOBALS['cosmic_test_apcu_store'] ) ) {
+			$GLOBALS['cosmic_test_apcu_store'] = array();
+		}
+		$GLOBALS['cosmic_test_apcu_store'][ $key ] = array(
+			'value'  => $var,
+			'expire' => $ttl > 0 ? time() + (int) $ttl : 0,
+		);
+		if ( ! isset( $GLOBALS['cosmic_test_apcu_ttls'] ) || ! is_array( $GLOBALS['cosmic_test_apcu_ttls'] ) ) {
+			$GLOBALS['cosmic_test_apcu_ttls'] = array();
+		}
+		$GLOBALS['cosmic_test_apcu_ttls'][ $key ] = (int) $ttl;
+		return true;
+	}
+}
+
+if ( ! function_exists( 'apcu_add' ) ) {
+	function apcu_add( $key, $var, $ttl = 0 ) {
+		if ( ! apcu_enabled() ) {
+			return false;
+		}
+		if ( apcu_exists( $key ) ) {
+			return false;
+		}
+		return apcu_store( $key, $var, $ttl );
+	}
+}
+
+if ( ! function_exists( 'apcu_exists' ) ) {
+	function apcu_exists( $key ) {
+		if ( ! apcu_enabled() ) {
+			return false;
+		}
+		$store = isset( $GLOBALS['cosmic_test_apcu_store'] ) ? $GLOBALS['cosmic_test_apcu_store'] : array();
+		if ( ! isset( $store[ $key ] ) ) {
+			return false;
+		}
+		if ( $store[ $key ]['expire'] > 0 && time() > $store[ $key ]['expire'] ) {
+			unset( $GLOBALS['cosmic_test_apcu_store'][ $key ] );
+			return false;
+		}
+		return true;
+	}
+}
+
+if ( ! function_exists( 'apcu_delete' ) ) {
+	function apcu_delete( $key ) {
+		if ( ! apcu_enabled() || ! apcu_exists( $key ) ) {
+			return false;
+		}
+		unset( $GLOBALS['cosmic_test_apcu_store'][ $key ] );
+		return true;
+	}
+}
+
+if ( ! function_exists( 'apcu_cache_info' ) ) {
+	function apcu_cache_info( $limited = false ) {
+		$list = array();
+		if ( apcu_enabled() && isset( $GLOBALS['cosmic_test_apcu_store'] ) && is_array( $GLOBALS['cosmic_test_apcu_store'] ) ) {
+			foreach ( array_keys( $GLOBALS['cosmic_test_apcu_store'] ) as $key ) {
+				if ( apcu_exists( $key ) ) {
+					$list[] = array( 'info' => $key );
+				}
+			}
+		}
+		return array( 'cache_list' => $list );
+	}
+}
+
+if ( ! function_exists( 'apcu_key_info' ) ) {
+	function apcu_key_info( $key ) {
+		if ( ! apcu_exists( $key ) ) {
+			return false;
+		}
+		$entry = $GLOBALS['cosmic_test_apcu_store'][ $key ];
+		return array( 'ttl' => $entry['expire'] > 0 ? max( 0, $entry['expire'] - time() ) : 0 );
+	}
+}

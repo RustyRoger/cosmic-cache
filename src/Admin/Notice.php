@@ -70,13 +70,12 @@ final class Notice {
 		// Object-cache backend unavailable.
 		$settings = Config::load();
 		if ( ! empty( $settings['object_cache_enabled'] ) ) {
-			$backend = $settings['object_cache_backend'];
-			$ok = ( 'redis' === $backend && class_exists( 'Redis' ) )
-				|| ( 'apcu' === $backend && function_exists( 'apcu_fetch' ) );
-			if ( ! $ok ) {
+			$backend   = (string) ( $settings['object_cache_backend'] ?? 'redis' );
+			$available = \CosmicCache\ObjectCache\Status::available_backends();
+			if ( ! in_array( $backend, $available, true ) ) {
 				$this->echo_warning( sprintf(
 					/* translators: %s: backend name. */
-					__( 'Cosmic Cache object cache is enabled with backend %s, but that extension is not available.', 'cosmic-cache' ),
+					__( 'Cosmic Cache object cache is enabled with backend %s, but that extension is not available or enabled.', 'cosmic-cache' ),
 					'<code>' . esc_html( $backend ) . '</code>'
 				) );
 			}
