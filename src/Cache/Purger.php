@@ -712,7 +712,7 @@ final class Purger {
 	 * slug/category change never leaves stale old URLs (PC-10).
 	 *
 	 * @param array<string,mixed> $data    Filtered post data.
-	 * @param array<string,mixed> $postarr Raw post array.
+	 * @param mixed               $postarr Raw post array.
 	 * @return array<string,mixed>
 	 */
 	public function on_before_post_update( $data, $postarr = array() ) {
@@ -1022,16 +1022,6 @@ final class Purger {
 			$urls[] = home_url( '/' );
 		}
 		self::queue( 'url', $urls );
-	}
-
-	/**
-	 * Delete a file plus its precompressed variants.
-	 *
-	 * @param string $file
-	 * @return void
-	 */
-	private function delete_file( string $file ): void {
-		Storage\Disk::delete( $file );
 	}
 
 	/**

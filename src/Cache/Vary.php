@@ -166,7 +166,7 @@ final class Vary {
 			if ( false === $packed || 16 !== strlen( $packed ) ) {
 				return '';
 			}
-			if ( isset( $m[2] ) && '' !== $m[2] ) {
+			if ( isset( $m[2] ) ) {
 				$port = (int) $m[2];
 			}
 			$token = '[' . str_replace( ':', '-', (string) inet_ntop( $packed ) ) . ']';

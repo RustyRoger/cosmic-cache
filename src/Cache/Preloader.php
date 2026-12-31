@@ -699,7 +699,7 @@ final class Preloader {
 	/**
 	 * Fetch + parse robots.txt into User-agent groups.
 	 *
-	 * @return array<string,array<string,array>>
+	 * @return array<int,array<string,mixed>>
 	 */
 	private function robots_groups(): array {
 		$body = get_transient( self::ROBOTS_KEY );
