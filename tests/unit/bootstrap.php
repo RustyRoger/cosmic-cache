@@ -441,7 +441,27 @@ if ( ! function_exists( 'is_wp_error' ) ) {
  * Minimal in-memory APCu test double. Disabled by default (apcu_enabled()
  * returns false) so tests that expect APCu to be unavailable stay accurate;
  * tests that exercise the APCu path set $GLOBALS['cosmic_test_apcu_enabled'].
+ *
+ * When the real ext-apcu is loaded these stubs are skipped by the
+ * function_exists guards below and the $GLOBALS flags have no effect; tests
+ * that depend on the fake store check cosmic_test_has_apcu_stub() and skip.
  */
+if ( ! defined( 'COSMIC_TEST_APCU_STUB' ) ) {
+	define( 'COSMIC_TEST_APCU_STUB', ! function_exists( 'apcu_enabled' ) );
+}
+
+if ( ! function_exists( 'cosmic_test_has_apcu_stub' ) ) {
+	function cosmic_test_has_apcu_stub(): bool {
+		return defined( 'COSMIC_TEST_APCU_STUB' ) && COSMIC_TEST_APCU_STUB;
+	}
+}
+
+if ( ! function_exists( 'cosmic_test_has_redis_stub' ) ) {
+	function cosmic_test_has_redis_stub(): bool {
+		return ! extension_loaded( 'redis' ) && ! class_exists( 'Redis', false );
+	}
+}
+
 if ( ! function_exists( 'apcu_enabled' ) ) {
 	function apcu_enabled() {
 		return ! empty( $GLOBALS['cosmic_test_apcu_enabled'] );

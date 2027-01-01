@@ -32,6 +32,9 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           coverage: none
+          # Unit tests stub ext-redis/ext-apcu; disable the real extensions so
+          # the fake Redis/APCu doubles are exercised deterministically.
+          extensions: ':redis,:apcu'
 
       - name: Validate composer
         run: composer validate --strict --no-check-publish

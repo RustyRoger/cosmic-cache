@@ -17,6 +17,9 @@ namespace CosmicCache\Tests { // phpcs:ignore
 		 * @runInSeparateProcess
 		 */
 		public function test_baked_dropin_backend_and_config_are_authoritative(): void {
+			if ( ! cosmic_test_has_apcu_stub() ) {
+				$this->markTestSkipped( 'ext-apcu is loaded: the fake APCu store is unavailable.' );
+			}
 			@mkdir( WP_CONTENT_DIR, 0777, true );
 			$file = WP_CONTENT_DIR . '/object-cache.php';
 			file_put_contents(
@@ -54,6 +57,9 @@ namespace CosmicCache\Tests { // phpcs:ignore
 		 * @runInSeparateProcess
 		 */
 		public function test_redis_version_probe_uses_baked_connection_and_bounded_timeout(): void {
+			if ( ! cosmic_test_has_redis_stub() ) {
+				$this->markTestSkipped( 'ext-redis is loaded: the fake Redis class cannot be installed.' );
+			}
 			if ( ! class_exists( 'Redis' ) ) {
 				eval(
 					'class Redis {
@@ -104,6 +110,9 @@ namespace CosmicCache\Tests { // phpcs:ignore
 		 * @runInSeparateProcess
 		 */
 		public function test_benchmark_uses_short_ttl_and_cleans_up_persistent_keys(): void {
+			if ( ! cosmic_test_has_apcu_stub() ) {
+				$this->markTestSkipped( 'ext-apcu is loaded: the fake APCu store is unavailable.' );
+			}
 			require_once dirname( __DIR__, 2 ) . '/dropins/object-cache.php';
 
 			$GLOBALS['cosmic_test_apcu_enabled'] = true;
@@ -135,6 +144,9 @@ namespace CosmicCache\Tests { // phpcs:ignore
 		 * @runInSeparateProcess
 		 */
 		public function test_benchmark_reports_failure_when_backend_fails_over_to_array(): void {
+			if ( ! cosmic_test_has_redis_stub() ) {
+				$this->markTestSkipped( 'ext-redis is loaded: cannot force a missing Redis class.' );
+			}
 			require_once dirname( __DIR__, 2 ) . '/dropins/object-cache.php';
 
 			$previous_log = ini_get( 'error_log' );

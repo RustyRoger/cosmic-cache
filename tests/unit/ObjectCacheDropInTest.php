@@ -1083,6 +1083,9 @@ namespace CosmicCache\Tests {
 		}
 
 		public function test_apcu_backend_requires_enabled_and_roundtrips(): void {
+			if ( ! cosmic_test_has_apcu_stub() ) {
+				$this->markTestSkipped( 'ext-apcu is loaded: the fake APCu store is unavailable.' );
+			}
 			$GLOBALS['cosmic_test_apcu_enabled'] = false;
 			$GLOBALS['cosmic_test_apcu_store']   = array();
 			try {

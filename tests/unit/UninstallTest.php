@@ -107,6 +107,9 @@ namespace CosmicCache\Tests { // phpcs:ignore
 		 * @runInSeparateProcess
 		 */
 		public function test_uninstall_flushes_apcu_object_cache_namespace_before_removing_dropin(): void {
+			if ( ! cosmic_test_has_apcu_stub() ) {
+				$this->markTestSkipped( 'ext-apcu is loaded: the fake APCu store is unavailable.' );
+			}
 			$base = sys_get_temp_dir() . '/cosmic-uninst-' . bin2hex( random_bytes( 4 ) );
 			$root = $base . '/cache';
 			mkdir( $root, 0755, true );

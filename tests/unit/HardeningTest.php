@@ -357,6 +357,9 @@ namespace CosmicCache\Tests {
 		 * @runInSeparateProcess
 		 */
 		public function test_deactivate_flushes_object_cache_namespace_before_removing_dropin(): void {
+			if ( ! cosmic_test_has_redis_stub() ) {
+				$this->markTestSkipped( 'ext-redis is loaded: the fake Redis class cannot be installed.' );
+			}
 			if ( ! class_exists( 'Redis' ) ) {
 				eval(
 					'class Redis {
@@ -414,6 +417,9 @@ namespace CosmicCache\Tests {
 		 * @runInSeparateProcess
 		 */
 		public function test_sync_settings_sets_notice_when_object_cache_dropin_cannot_be_generated(): void {
+			if ( ! cosmic_test_has_apcu_stub() ) {
+				$this->markTestSkipped( 'ext-apcu is loaded: cannot simulate an unavailable APCu extension.' );
+			}
 			$base = sys_get_temp_dir() . '/cosmic-sync-' . bin2hex( random_bytes( 4 ) );
 			if ( ! defined( 'COSMIC_CACHE_DIR' ) ) {
 				define( 'COSMIC_CACHE_DIR', $base . '/cache' );

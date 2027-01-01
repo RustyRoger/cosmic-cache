@@ -105,6 +105,8 @@ class PackagingTest extends TestCase {
 		$this->assertStringNotContainsString( '@stable', $assets );
 
 		$this->assertStringContainsString( 'workflow_call:', $ci );
+		$this->assertStringContainsString( "extensions: ':redis,:apcu'", $ci );
+		$this->assertStringContainsString( "extensions: ':redis,:apcu'", $release );
 		foreach ( array( 'bootstrap.sh', 'smoke.sh', 'extended.sh', 'deactivate.sh', 'sendfile.sh' ) as $script ) {
 			$this->assertStringContainsString( 'tests/integration/' . $script, $ci );
 		}

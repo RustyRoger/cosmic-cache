@@ -41,6 +41,9 @@ namespace CosmicCache\Tests { // phpcs:ignore
 		 * @runInSeparateProcess
 		 */
 		public function test_regeneration_flushes_old_prefix_and_preserves_adjacent_site(): void {
+			if ( ! cosmic_test_has_redis_stub() ) {
+				$this->markTestSkipped( 'ext-redis is loaded: the fake Redis class cannot be installed.' );
+			}
 			if ( ! defined( 'DB_NAME' ) ) {
 				define( 'DB_NAME', 'cosmic_test_db' );
 			}
@@ -119,6 +122,9 @@ namespace CosmicCache\Tests { // phpcs:ignore
 		 * @runInSeparateProcess
 		 */
 		public function test_flush_active_removes_baked_current_and_legacy_namespaces(): void {
+			if ( ! cosmic_test_has_redis_stub() ) {
+				$this->markTestSkipped( 'ext-redis is loaded: the fake Redis class cannot be installed.' );
+			}
 			if ( ! defined( 'DB_NAME' ) ) {
 				define( 'DB_NAME', 'cosmic_test_db' );
 			}
@@ -209,6 +215,9 @@ namespace CosmicCache\Tests { // phpcs:ignore
 		 * @runInSeparateProcess
 		 */
 		public function test_apcu_regeneration_flushes_old_and_current_namespaces_only(): void {
+			if ( ! cosmic_test_has_apcu_stub() ) {
+				$this->markTestSkipped( 'ext-apcu is loaded: the fake APCu store is unavailable.' );
+			}
 			if ( ! defined( 'DB_NAME' ) ) {
 				define( 'DB_NAME', 'cosmic_apcu_db' );
 			}
