@@ -250,6 +250,7 @@ Filters:
 - `cosmic_cache_is_cacheable` — override the capture-path bypass decision (receives the native decision and settings).
 - `cosmic_cache_purge_path_limit` / `cosmic_cache_purge_query_limit` — tune purge pagination bounds.
 - `cosmic_cache_preload_sitemap_max_documents` / `cosmic_cache_preload_fallback_max_documents` — tune preloader discovery bounds.
+- Admin Tools "Preload now" runs a bounded 10-URL batch (the rest drains via WP-Cron), reports explicit skip reasons (cache disabled, lock busy, bypass UA matching the preloader), and disables its button when the page cache is off.
 - `cosmic_cache_html_stage_{cleanup,combine,criticalcss,minify,defer,lazyload,cdn}`
   and `cosmic_cache_html` — HTML pipeline stages (fixed order).
 - `cosmic_cache_purge_urls` — adjust URLs purged for a given event.

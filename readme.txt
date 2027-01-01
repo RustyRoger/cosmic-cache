@@ -109,6 +109,9 @@ from a persistent queue on the next tick.
 == Changelog ==
 
 = 1.2.0 =
+* Admin Tools preload: explicit skip reasons (cache off, lock busy, bypass UA
+  pattern matching the preloader), disabled button when the cache is off, and
+  a bounded admin batch (10 URLs) with background drain for the rest.
 * Critical CSS review flow: shared server-side draft preview with warnings and
   over-cap state, safe one-click revert that consumes the backup, single purge
   per action, stale flag cleared only on snippet edits, and confirmations

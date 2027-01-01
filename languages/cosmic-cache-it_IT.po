@@ -1051,3 +1051,30 @@ msgstr "Hai modifiche non salvate in questo modulo. Continuare e ricaricare? Le 
 
 msgid "just now"
 msgstr "adesso"
+
+msgid "Enable the page cache to use Preload."
+msgstr "Abilita la cache della pagina per usare il precaricamento."
+
+msgid "Preload batch finished: %1$s requested, %2$s cached. %3$s URLs queued for background processing."
+msgstr "Lotto di precaricamento completato: %1$s richiesti, %2$s in cache. %3$s URL in coda per l'elaborazione in background."
+
+msgid "Preload cannot cache pages while these bypass user-agent patterns match the preloader user agent (Cosmic Cache Preloader/1.0): %s"
+msgstr "Il precaricamento non può mettere in cache le pagine finché questi pattern di user-agent di bypass corrispondono allo user-agent del precaricatore (Cosmic Cache Preloader/1.0): %s"
+
+msgid "Preload finished: %1$s requested, %2$s cached."
+msgstr "Precaricamento completato: %1$s richiesti, %2$s in cache."
+
+msgid "Preload finished: all discovered URLs are already cached and fresh."
+msgstr "Precaricamento completato: tutti gli URL individuati sono già in cache e aggiornati."
+
+msgid "Preload found no eligible URLs to crawl."
+msgstr "Il precaricamento non ha trovato URL idonei da analizzare."
+
+msgid "Preload skipped: another preload run is already in progress. Try again once it finishes."
+msgstr "Precaricamento saltato: un'altra esecuzione è già in corso. Riprova quando termina."
+
+msgid "Preload skipped: the page cache is disabled."
+msgstr "Precaricamento saltato: la cache della pagina è disabilitata."
+
+msgid "Preload skipped: these bypass user-agent patterns also match the preloader user agent (Cosmic Cache Preloader/1.0): %s. Adjust or remove them to let preload cache pages."
+msgstr "Precaricamento saltato: questi pattern di user-agent di bypass corrispondono anche allo user-agent del precaricatore (Cosmic Cache Preloader/1.0): %s. Modificali o rimuovili per consentire il precaricamento."

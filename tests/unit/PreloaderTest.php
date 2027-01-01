@@ -547,5 +547,60 @@ namespace CosmicCache\Tests {
 			$urls  = json_decode( $json, true );
 			$this->assertSame( array( 'https://example.com/hello/' ), $urls );
 		}
+
+		public function test_report_reason_disabled_locked_and_bypass_user_agent(): void {
+			$disabled                 = $this->settings();
+			$disabled['enabled']      = false;
+			$report                   = ( new Preloader( $disabled ) )->run_with_report();
+			$this->assertSame( 'disabled', $report['reason'] );
+			$this->assertSame( 0, $report['requested'] );
+
+			$bypass                            = $this->settings();
+			$bypass['bypass_user_agents']      = array( 'OtherBot*', '*Preloader*' );
+			$this->assertSame(
+				array( '*Preloader*' ),
+				Preloader::bypass_user_agent_patterns( $bypass )
+			);
+			$report = ( new Preloader( $bypass ) )->run_with_report();
+			$this->assertSame( 'bypass_user_agent', $report['reason'] );
+			$this->assertSame( array( '*Preloader*' ), $report['warnings'] );
+
+			$pre  = new Preloader( $this->settings() );
+			$root = \CosmicCache\Cache\Vary::cacheRoot();
+			@mkdir( $root, 0755, true );
+			$fp = fopen( $root . '/.preload.lock', 'c+' );
+			$this->assertIsResource( $fp );
+			flock( $fp, LOCK_EX );
+			$this->assertSame( 'locked', $pre->run_with_report()['reason'] );
+			flock( $fp, LOCK_UN );
+			fclose( $fp );
+		}
+
+		public function test_report_reason_no_urls_and_bounded_admin_batch(): void {
+			$code = $this->child_helpers() .
+				'function wp_remote_get($url, $args = array()) { $GLOBALS["http"][] = (string) $url; return new WP_Error("http"); }' .
+				'function wp_remote_retrieve_response_code($r) { return 0; }' .
+				'function wp_remote_retrieve_header($r, $h) { return ""; }' .
+				'function wp_schedule_single_event($t, $h) { $GLOBALS["sched"][] = $h; }' .
+				'function wp_next_scheduled($h) { return false; }' .
+				'$settings = ' . var_export( $this->settings(), true ) . ';' .
+				'$no = $settings; $no["exclude_urls"] = array("/*");' .
+				'$empty = ( new ' . Preloader::class . '( $no ) )->run_with_report();' .
+				'set_transient("cosmic_cache_preload_queue", array_map(fn($i) => "https://example.com/page/" . $i . "/", range(1, 12)), 43200);' .
+				'set_transient("cosmic_cache_preload_done", array(), 604800);' .
+				'$report = ( new ' . Preloader::class . '( $settings, 5 ) )->run_with_report();' .
+				'$queue = get_transient("cosmic_cache_preload_queue");' .
+				'$run = ( new ' . Preloader::class . '( $settings, 5 ) )->run();' .
+				'echo "__NO__" . json_encode($empty) . "__REPORT__" . json_encode($report) . "__LEFT__" . count((array) $queue) . "__RUN__" . json_encode($run) . "__SCHED__" . json_encode($GLOBALS["sched"] ?? array());';
+
+			exec( escapeshellarg( PHP_BINARY ) . ' -r ' . escapeshellarg( $code ) . ' 2>&1', $out, $status );
+			$output = implode( "\n", (array) $out );
+			$this->assertSame( 0, (int) $status );
+			$this->assertStringContainsString( '"reason":"no_urls"', $output );
+			$this->assertStringContainsString( '__REPORT__{"requested":5,"stored":0,"pending":7,"reason":"in_progress","warnings":[]}', $output );
+			$this->assertStringContainsString( '__LEFT__7', $output );
+			$this->assertStringContainsString( '__RUN__[5,0]', $output );
+			$this->assertStringContainsString( '"cosmic_cache_preload_drain"', $output );
+		}
 	}
 }

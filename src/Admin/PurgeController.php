@@ -78,18 +78,91 @@ final class PurgeController {
 	public function preload(): void {
 		$this->authorize();
 
-		$settings  = \CosmicCache\Config::runtime();
-		$preloader = new \CosmicCache\Cache\Preloader( $settings );
-		list( $requested, $stored ) = $preloader->run();
+		$settings = \CosmicCache\Config::runtime();
+		if ( empty( $settings['enabled'] ) ) {
+			wp_send_json_error(
+				array(
+					'message' => __( 'Preload skipped: the page cache is disabled.', 'cosmic-cache' ),
+					'reason'  => 'disabled',
+				),
+				409
+			);
+		}
+
+		// A smaller admin batch keeps the AJAX request short; remaining URLs
+		// stay in the durable queue and drain via the scheduled event (F-17).
+		$preloader = new \CosmicCache\Cache\Preloader( $settings, 10 );
+		$report    = $preloader->run_with_report();
+		$reason    = (string) $report['reason'];
+
+		if ( 'locked' === $reason ) {
+			wp_send_json_error(
+				array(
+					'message' => __( 'Preload skipped: another preload run is already in progress. Try again once it finishes.', 'cosmic-cache' ),
+					'reason'  => 'locked',
+				),
+				409
+			);
+		}
+
+		if ( 'bypass_user_agent' === $reason ) {
+			wp_send_json_error(
+				array(
+					'message'  => sprintf(
+						/* translators: %s: comma-separated bypass user-agent patterns matching the preloader. */
+						__( 'Preload skipped: these bypass user-agent patterns also match the preloader user agent (Cosmic Cache Preloader/1.0): %s. Adjust or remove them to let preload cache pages.', 'cosmic-cache' ),
+						implode( ', ', array_map( 'strval', $report['warnings'] ) )
+					),
+					'reason'   => 'bypass_user_agent',
+					'warnings' => $report['warnings'],
+				),
+				409
+			);
+		}
+
+		if ( 'disabled' === $reason ) {
+			wp_send_json_error(
+				array(
+					'message' => __( 'Preload skipped: the page cache is disabled.', 'cosmic-cache' ),
+					'reason'  => 'disabled',
+				),
+				409
+			);
+		}
+
+		$requested = (int) $report['requested'];
+		$stored    = (int) $report['stored'];
+		$pending   = (int) $report['pending'];
+
+		if ( 'no_urls' === $reason ) {
+			$message = __( 'Preload found no eligible URLs to crawl.', 'cosmic-cache' );
+		} elseif ( 'up_to_date' === $reason ) {
+			$message = __( 'Preload finished: all discovered URLs are already cached and fresh.', 'cosmic-cache' );
+		} elseif ( 'in_progress' === $reason ) {
+			$message = sprintf(
+				/* translators: 1: requested count, 2: cached count, 3: queued URLs. */
+				__( 'Preload batch finished: %1$s requested, %2$s cached. %3$s URLs queued for background processing.', 'cosmic-cache' ),
+				number_format_i18n( $requested ),
+				number_format_i18n( $stored ),
+				number_format_i18n( $pending )
+			);
+		} else {
+			$message = sprintf(
+				/* translators: 1: requested count, 2: cached count. */
+				__( 'Preload finished: %1$s requested, %2$s cached.', 'cosmic-cache' ),
+				number_format_i18n( $requested ),
+				number_format_i18n( $stored )
+			);
+		}
 
 		wp_send_json_success(
 			array(
-				'message' => sprintf(
-					/* translators: 1: requested, 2: stored. */
-					__( 'Preload finished: %1$d requested, %2$d cached.', 'cosmic-cache' ),
-					$requested,
-					$stored
-				),
+				'message'   => $message,
+				'reason'    => $reason,
+				'requested' => $requested,
+				'stored'    => $stored,
+				'pending'   => $pending,
+				'warnings'  => $report['warnings'],
 			)
 		);
 	}

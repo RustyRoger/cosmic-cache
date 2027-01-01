@@ -61,6 +61,15 @@ final class Preloader {
 	private $max_urls;
 
 	/**
+	 * URLs processed per invocation. Admin-triggered runs pass a smaller
+	 * bounded batch so the AJAX request stays short and the rest drains via
+	 * cron (F-17).
+	 *
+	 * @var int
+	 */
+	private $batch_max;
+
+	/**
 	 * Open handle for the advisory preload lock file.
 	 *
 	 * @var resource|null
@@ -69,10 +78,33 @@ final class Preloader {
 
 	/**
 	 * @param array<string,mixed> $settings
+	 * @param int|null            $batch_max Optional per-invocation batch cap.
 	 */
-	public function __construct( array $settings ) {
-		$this->settings = $settings;
-		$this->max_urls = 500;
+	public function __construct( array $settings, ?int $batch_max = null ) {
+		$this->settings  = $settings;
+		$this->max_urls  = 500;
+		$this->batch_max = null !== $batch_max ? max( 1, $batch_max ) : self::BATCH_MAX;
+	}
+
+	/**
+	 * Bypass user-agent patterns that also match the preloader's own UA.
+	 * Such a rule prevents every preload URL from being cached (F-11).
+	 *
+	 * @param array<string,mixed> $settings
+	 * @return array<int,string> Matching patterns (empty when safe).
+	 */
+	public static function bypass_user_agent_patterns( array $settings ): array {
+		$matched = array();
+		foreach ( (array) ( $settings['bypass_user_agents'] ?? array() ) as $pattern ) {
+			if ( ! is_scalar( $pattern ) ) {
+				continue;
+			}
+			$pattern = trim( (string) $pattern );
+			if ( '' !== $pattern && Bypass::matches( $pattern, self::USER_AGENT ) ) {
+				$matched[] = $pattern;
+			}
+		}
+		return array_values( array_unique( $matched ) );
 	}
 
 	/**
@@ -81,12 +113,42 @@ final class Preloader {
 	 * @return array{0:int,1:int} [requested, stored]
 	 */
 	public function run(): array {
+		$report = $this->run_with_report();
+		return array( $report['requested'], $report['stored'] );
+	}
+
+	/**
+	 * Run one preload batch and report why it did or did not do work.
+	 *
+	 * Reason codes: disabled, locked, bypass_user_agent, no_urls,
+	 * up_to_date, in_progress, completed.
+	 *
+	 * @return array{requested:int,stored:int,pending:int,reason:string,warnings:array<int,string>}
+	 */
+	public function run_with_report(): array {
+		$report = array(
+			'requested' => 0,
+			'stored'    => 0,
+			'pending'   => 0,
+			'reason'    => '',
+			'warnings'  => array(),
+		);
+
 		if ( empty( $this->settings['enabled'] ) ) {
-			return array( 0, 0 );
+			$report['reason'] = 'disabled';
+			return $report;
+		}
+
+		$matched_agents = self::bypass_user_agent_patterns( $this->settings );
+		if ( $matched_agents ) {
+			$report['reason']   = 'bypass_user_agent';
+			$report['warnings'] = $matched_agents;
+			return $report;
 		}
 
 		if ( ! $this->acquire_lock() ) {
-			return array( 0, 0 );
+			$report['reason'] = 'locked';
+			return $report;
 		}
 
 		try {
@@ -98,6 +160,10 @@ final class Preloader {
 				$queue = array_values( array_filter( $queue, array( $this, 'url_eligible' ) ) );
 				$queue = $this->filter_queued( $queue );
 			}
+			if ( empty( $queue ) ) {
+				$report['reason'] = 'no_urls';
+				return $report;
+			}
 
 			$requested = 0;
 			$stored    = 0;
@@ -105,7 +171,7 @@ final class Preloader {
 			$deadline  = time() + $this->time_budget_seconds();
 
 			foreach ( $queue as $url ) {
-				if ( count( $done ) >= self::BATCH_MAX || time() >= $deadline ) {
+				if ( count( $done ) >= $this->batch_max || time() >= $deadline ) {
 					break;
 				}
 				if ( ! $this->url_eligible( $url ) ) {
@@ -137,7 +203,18 @@ final class Preloader {
 
 			do_action( 'cosmic_cache_preloaded', $done );
 
-			return array( $requested, $stored );
+			$report['requested'] = $requested;
+			$report['stored']    = $stored;
+			$report['pending']   = count( $pending );
+			if ( $pending ) {
+				$report['reason'] = 'in_progress';
+			} elseif ( 0 === $requested ) {
+				$report['reason'] = 'up_to_date';
+			} else {
+				$report['reason'] = 'completed';
+			}
+
+			return $report;
 		} finally {
 			$this->release_lock();
 		}
@@ -342,10 +419,8 @@ final class Preloader {
 
 		// If the preloader's own UA matches a bypass pattern, that page would
 		// never be cached for it → skip to mirror real visitors.
-		foreach ( (array) ( $this->settings['bypass_user_agents'] ?? array() ) as $pattern ) {
-			if ( Bypass::matches( (string) $pattern, self::USER_AGENT ) ) {
-				return false;
-			}
+		if ( self::bypass_user_agent_patterns( $this->settings ) ) {
+			return false;
 		}
 
 		return true;

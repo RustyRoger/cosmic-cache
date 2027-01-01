@@ -35,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Admin Tools preload feedback** (F-05, F-11, F-17): the AJAX "Preload
+  now" action reports explicit reasons (`disabled`, `locked`,
+  `bypass_user_agent`, `no_urls`, `up_to_date`, `completed`, `in_progress`)
+  instead of a misleading 0/0 success; the Tools button is disabled while
+  the page cache is off and warns when `bypass_user_agents` would also block
+  the preloader user agent; admin-triggered runs process a bounded batch of
+  10 URLs and leave the rest to the scheduled drain so the request stays
+  short.
 - **Critical CSS admin flow** (UI-H2, UI-M2, UI-M3, F-07, F-08): draft review
   is rendered by one shared server-side helper (read-only CSS preview,
   warnings, over-cap state, Apply/Discard and Revert) so it survives reload

@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Cosmic Cache 1.2.0\n"
-"POT-Creation-Date: 2027-01-01 18:53+0000\n"
+"POT-Creation-Date: 2027-01-01 18:58+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -197,11 +197,11 @@ msgstr ""
 msgid "Cosmic Cache will not modify a symlinked wp-config.php. Add define( 'WP_CACHE', true ); manually to enable the page cache."
 msgstr ""
 
-#: src/Admin/PurgeController.php:154
+#: src/Admin/PurgeController.php:227
 msgid "Could not apply the draft."
 msgstr ""
 
-#: views/tools.php:38
+#: views/tools.php:40
 msgid "Crawl the sitemap (or homepage + links) and rebuild every page so visitors never hit a cold miss."
 msgstr ""
 
@@ -209,7 +209,7 @@ msgstr ""
 msgid "Critical CSS"
 msgstr ""
 
-#: src/Admin/PurgeController.php:151
+#: src/Admin/PurgeController.php:224
 msgid "Critical CSS applied (previous snippet kept for revert)."
 msgstr ""
 
@@ -225,11 +225,11 @@ msgstr ""
 msgid "Critical CSS generation hit its time budget — no draft was saved. Try fewer URLs."
 msgstr ""
 
-#: src/Admin/PurgeController.php:109 src/Optimization/CriticalGenerator.php:86
+#: src/Admin/PurgeController.php:182 src/Optimization/CriticalGenerator.php:86
 msgid "Critical CSS generation needs the PHP DOM extension (ext-dom), which is not available on this server."
 msgstr ""
 
-#: src/Admin/PurgeController.php:178
+#: src/Admin/PurgeController.php:251
 msgid "Critical CSS reverted to the previous snippet."
 msgstr ""
 
@@ -241,7 +241,7 @@ msgstr ""
 msgid "DNS prefetch hosts"
 msgstr ""
 
-#: views/tools.php:44
+#: views/tools.php:64
 msgid "Debug log"
 msgstr ""
 
@@ -257,7 +257,7 @@ msgstr ""
 msgid "Defer excludes"
 msgstr ""
 
-#: views/tools.php:21
+#: views/tools.php:23
 msgid "Delete every cached page everywhere on the site."
 msgstr ""
 
@@ -273,7 +273,7 @@ msgstr ""
 msgid "Draft critical CSS preview"
 msgstr ""
 
-#: src/Admin/PurgeController.php:166
+#: src/Admin/PurgeController.php:239
 msgid "Draft discarded."
 msgstr ""
 
@@ -285,11 +285,11 @@ msgstr ""
 msgid "Draft exceeds the inline size cap. Apply it anyway?"
 msgstr ""
 
-#: src/Admin/PurgeController.php:143
+#: src/Admin/PurgeController.php:216
 msgid "Draft exceeds the inline size cap. Confirm to apply it anyway."
 msgstr ""
 
-#: src/Admin/PurgeController.php:194
+#: src/Admin/PurgeController.php:267
 msgid "Draft ready: %1$d rules kept, %2$d dropped, %3$d bytes. Review it below, then Apply or Discard."
 msgstr ""
 
@@ -307,6 +307,10 @@ msgstr ""
 
 #: views/page-cache.php:14
 msgid "Enable page cache"
+msgstr ""
+
+#: views/tools.php:42
+msgid "Enable the page cache to use Preload."
 msgstr ""
 
 #: views/optimization.php:96
@@ -441,11 +445,11 @@ msgstr ""
 msgid "No URLs provided."
 msgstr ""
 
-#: views/tools.php:50
+#: views/tools.php:70
 msgid "No debug log yet."
 msgstr ""
 
-#: src/Admin/PurgeController.php:136
+#: src/Admin/PurgeController.php:209
 msgid "No generated draft to apply."
 msgstr ""
 
@@ -457,7 +461,7 @@ msgstr ""
 msgid "No page could be analyzed — no draft was saved."
 msgstr ""
 
-#: src/Admin/PurgeController.php:181
+#: src/Admin/PurgeController.php:254
 msgid "No previous snippet to revert to."
 msgstr ""
 
@@ -521,23 +525,39 @@ msgstr ""
 msgid "Precompress gzip"
 msgstr ""
 
-#: views/tools.php:35
+#: views/tools.php:37
 msgid "Preload"
+msgstr ""
+
+#: src/Admin/PurgeController.php:144
+msgid "Preload batch finished: %1$s requested, %2$s cached. %3$s URLs queued for background processing."
 msgstr ""
 
 #: views/page-cache.php:42
 msgid "Preload cache"
 msgstr ""
 
-#: src/Admin/PurgeController.php:89
-msgid "Preload finished: %1$d requested, %2$d cached."
+#: views/tools.php:51
+msgid "Preload cannot cache pages while these bypass user-agent patterns match the preloader user agent (Cosmic Cache Preloader/1.0): %s"
+msgstr ""
+
+#: src/Admin/PurgeController.php:152
+msgid "Preload finished: %1$s requested, %2$s cached."
+msgstr ""
+
+#: src/Admin/PurgeController.php:140
+msgid "Preload finished: all discovered URLs are already cached and fresh."
+msgstr ""
+
+#: src/Admin/PurgeController.php:138
+msgid "Preload found no eligible URLs to crawl."
 msgstr ""
 
 #: views/page-cache.php:44
 msgid "Preload interval (seconds)"
 msgstr ""
 
-#: views/tools.php:37
+#: views/tools.php:39
 msgid "Preload now"
 msgstr ""
 
@@ -545,23 +565,35 @@ msgstr ""
 msgid "Preload sitemap URL"
 msgstr ""
 
+#: src/Admin/PurgeController.php:101
+msgid "Preload skipped: another preload run is already in progress. Try again once it finishes."
+msgstr ""
+
+#: src/Admin/PurgeController.php:85 src/Admin/PurgeController.php:126
+msgid "Preload skipped: the page cache is disabled."
+msgstr ""
+
+#: src/Admin/PurgeController.php:113
+msgid "Preload skipped: these bypass user-agent patterns also match the preloader user agent (Cosmic Cache Preloader/1.0): %s. Adjust or remove them to let preload cache pages."
+msgstr ""
+
 #: src/Admin/SettingsPage.php:285
 msgid "Preview draft CSS"
 msgstr ""
 
-#: views/tools.php:25
+#: views/tools.php:27
 msgid "Purge URL(s)"
 msgstr ""
 
-#: views/tools.php:29
+#: views/tools.php:31
 msgid "Purge URLs"
 msgstr ""
 
-#: views/tools.php:20
+#: views/tools.php:22
 msgid "Purge all"
 msgstr ""
 
-#: views/tools.php:18
+#: views/tools.php:20
 msgid "Purge cache"
 msgstr ""
 
@@ -609,7 +641,7 @@ msgstr ""
 msgid "Redis timeout (s)"
 msgstr ""
 
-#: views/tools.php:31
+#: views/tools.php:33
 msgid "Remove a specific page from the cache. One URL per line."
 msgstr ""
 
@@ -733,7 +765,7 @@ msgstr ""
 msgid "The preload sitemap URL must be a valid absolute http(s) URL. The previous value was kept."
 msgstr ""
 
-#: views/tools.php:14
+#: views/tools.php:16
 msgid "Tools"
 msgstr ""
 

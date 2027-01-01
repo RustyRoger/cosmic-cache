@@ -307,6 +307,7 @@ Purges within one request are **deferred to `shutdown`** and de-duplicated to av
 - Ineligible queue URLs are marked done and dropped so discovery never stalls. Queue TTL scales with `preload_interval` (at least 12h, up to 7 days).
 - Overlap protection uses an atomic non-blocking `flock` on `<cache root>/.preload.lock` (with transient fallback when unwritable); pending queues schedule a dedicated `cosmic_cache_preload_drain` single event independent of the recurring preload event.
 - Scheduled via WP cron at `preload_interval` (schedule registered before planning and rescheduled when the interval changes); manual trigger from the admin Tools tab and WP-CLI.
+- `run_with_report()` reports explicit outcomes (`disabled`, `locked`, `bypass_user_agent`, `no_urls`, `up_to_date`, `in_progress`, `completed`) and the Tools tab disables "Preload now" while the page cache is off and warns when `bypass_user_agents` matches the preloader user agent (`Cosmic Cache Preloader/1.0`). Admin-triggered runs use a bounded 10-URL batch; remaining URLs stay queued and drain via `cosmic_cache_preload_drain`.
 
 ---
 
