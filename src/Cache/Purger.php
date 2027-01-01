@@ -305,6 +305,23 @@ final class Purger {
 	 * @return int Files removed.
 	 */
 	public function purge_urls( array $urls, ?array $settings = null ): int {
+		$report = $this->purge_urls_report( $urls, $settings );
+		return $report['files'];
+	}
+
+	/**
+	 * Purge URLs and report URL/file counts plus URLs with no cached files.
+	 *
+	 * `purge_urls()` returns removed files, which was misleading in the admin
+	 * when shown as "N URLs purged": one URL can expand to many files
+	 * (variants, pagination, `.gz`/`.br`) and a missing URL removes none
+	 * (UI-M6, F-06).
+	 *
+	 * @param array<int,string>   $urls
+	 * @param array<string,mixed>|null $settings
+	 * @return array{urls:int,files:int,missing:array<int,string>}
+	 */
+	public function purge_urls_report( array $urls, ?array $settings = null ): array {
 		$settings = $settings ?? \CosmicCache\Config::runtime();
 		$urls     = apply_filters( 'cosmic_cache_purge_urls', $urls, $settings );
 
@@ -312,16 +329,25 @@ final class Purger {
 			Storage\Disk::bumpGeneration();
 		}
 
-		$count = 0;
+		$count   = 0;
+		$missing = array();
 		foreach ( $urls as $url ) {
-			$count += $this->purge_url( (string) $url, $settings );
+			$removed = $this->purge_url( (string) $url, $settings );
+			$count  += $removed;
+			if ( 0 === $removed ) {
+				$missing[] = (string) $url;
+			}
 		}
 
 		if ( $count > 0 ) {
 			do_action( 'cosmic_cache_purged_urls', $urls );
 		}
 
-		return $count;
+		return array(
+			'urls'    => count( $urls ),
+			'files'   => $count,
+			'missing' => $missing,
+		);
 	}
 
 	/**

@@ -30,20 +30,8 @@ msgid "Invalid nonce."
 msgstr "Nonce non valido."
 
 #: src/Admin/PurgeController.php
-msgid "Cache purged (%d files removed)."
-msgstr "Cache svuotata (%d file rimossi)."
-
-#: src/Admin/PurgeController.php
 msgid "No URLs provided."
 msgstr "Nessun URL fornito."
-
-#: src/Admin/PurgeController.php
-msgid "Purged %d URLs."
-msgstr "Svuotati %d URL."
-
-#: src/Admin/PurgeController.php
-msgid "Preload finished: %1$d requested, %2$d cached."
-msgstr "Preload completato: %1$d richiesti, %2$d memorizzati in cache."
 
 #: src/Admin/Notice.php
 msgid "Cosmic Cache requires PHP 8.0 or newer."
@@ -81,14 +69,6 @@ msgstr "La directory di cache di Cosmic Cache non è scrivibile: %s"
 
 #: src/Admin/Notice.php
 msgid ""
-"Cosmic Cache object cache is enabled with backend %s, but that extension is "
-"not available."
-msgstr ""
-"L'object cache di Cosmic Cache è abilitata con backend %s, ma l'estensione "
-"non è disponibile."
-
-#: src/Admin/Notice.php
-msgid ""
 "A non-Cosmic object-cache drop-in is installed; Cosmic Cache will not "
 "overwrite it."
 msgstr ""
@@ -102,14 +82,6 @@ msgid ""
 msgstr ""
 "È installato un drop-in advanced-cache non di Cosmic Cache; Cosmic Cache non "
 "lo sovrascriverà."
-
-#: src/Admin/Notice.php
-msgid ""
-"Cosmic Cache had %d cache write failure(s) (disk full or permissions). Check "
-"the cache directory."
-msgstr ""
-"Cosmic Cache ha avuto %d errore/i di scrittura della cache (disco pieno o "
-"permessi). Controlla la directory di cache."
 
 #: src/Admin/Notice.php
 msgid "Cosmic Cache could not write to wp-content. Cache is disabled."
@@ -420,33 +392,6 @@ msgid "Minify HTML"
 msgstr "Minifica HTML"
 
 #: views/optimization.php
-msgid ""
-"Strip plain comments and collapse whitespace between tags. Off by default; "
-"never touches text-node whitespace."
-msgstr ""
-"Rimuove i commenti semplici e comprime gli spazi tra i tag. Disattivato per "
-"impostazione predefinita; non tocca mai gli spazi dei nodi di testo."
-
-#: views/optimization.php
-msgid "Minify CSS"
-msgstr "Minifica CSS"
-
-#: views/optimization.php
-msgid ""
-"Strip comments and whitespace from stylesheet content (requires Minify HTML)."
-msgstr ""
-"Rimuove commenti e spazi dal contenuto dei fogli di stile (richiede Minifica "
-"HTML)."
-
-#: views/optimization.php
-msgid "Minify JS"
-msgstr "Minifica JS"
-
-#: views/optimization.php
-msgid "Strip comments from inline scripts (requires Minify HTML)."
-msgstr "Rimuove i commenti dagli script inline (richiede Minifica HTML)."
-
-#: views/optimization.php
 msgid "Combine CSS"
 msgstr "Combina CSS"
 
@@ -474,38 +419,6 @@ msgstr ""
 #: views/optimization.php
 msgid "Defer JavaScript"
 msgstr "Posticipa il caricamento di JavaScript"
-
-#: views/optimization.php
-msgid ""
-"Add defer to eligible scripts to remove render-blocking. JSON-LD/JSON "
-"scripts are never touched."
-msgstr ""
-"Aggiunge defer agli script idonei per eliminare il blocco del rendering. Gli "
-"script JSON-LD/JSON non vengono mai toccati."
-
-#: views/optimization.php
-msgid "Delay JavaScript until interaction"
-msgstr "Posticipa il caricamento di JavaScript fino all'interazione"
-
-#: views/optimization.php
-msgid ""
-"Experimental. Non-critical scripts load only after the visitor scrolls or "
-"clicks (3s timeout fallback). Handles in defer_exclude / delay_js_exclude "
-"always load normally. Can break scripts that must run early — test on "
-"staging."
-msgstr ""
-"Sperimentale. Gli script non critici vengono caricati solo dopo che il "
-"visitatore scorre o clicca (fallback con timeout di 3 secondi). Gli handle "
-"in defer_exclude / delay_js_exclude vengono sempre caricati normalmente. Può "
-"rompere script che devono essere eseguiti subito — testa su staging."
-
-#: views/optimization.php
-msgid "Delay JS excludes"
-msgstr "Esclusioni delay JS"
-
-#: views/optimization.php
-msgid "Handles or patterns never delayed. One per line."
-msgstr "Handle o pattern mai posticipati. Uno per riga."
 
 #: views/optimization.php
 msgid "Inline critical CSS"
@@ -723,14 +636,6 @@ msgid "Key prefix override"
 msgstr "Override del prefisso delle chiavi"
 
 #: views/object-cache.php
-msgid ""
-"Optional. Defaults to a stable prefix derived from the database name to keep "
-"keys unique per site."
-msgstr ""
-"Opzionale. Per impostazione predefinita usa un prefisso stabile derivato dal "
-"nome del database per mantenere chiavi uniche per sito."
-
-#: views/object-cache.php
 msgid "Active drop-in:"
 msgstr "Drop-in attivo:"
 
@@ -919,20 +824,8 @@ msgid "Critical CSS generation hit its size budget — no draft was saved. Exclu
 msgstr "La generazione del Critical CSS ha esaurito il budget di dimensione — nessuna bozza salvata. Escludi i fogli di stile pesanti e riprova."
 
 #: views/optimization.php
-msgid "unknown date"
-msgstr "data sconosciuta"
-
-#: views/optimization.php
 msgid "Revert to previous snippet"
 msgstr "Torna allo snippet precedente"
-
-#: src/Admin/Notice.php
-msgid "Cosmic Cache had %d cache write failures — caching is effectively broken. Check disk space and permissions in the cache directory."
-msgstr "Cosmic Cache ha avuto %d errori di scrittura della cache — la cache è di fatto fuori uso. Controlla spazio su disco e permessi nella directory della cache."
-
-#: src/Admin/Notice.php
-msgid "Cosmic Cache had %d cache write failure(s). Check disk space and permissions. <a href=\"%s\">Tools tab</a> for diagnostics."
-msgstr "Cosmic Cache ha avuto %d errore/i di scrittura della cache. Controlla spazio su disco e permessi. Diagnostica nel <a href=\"%s\">tab Strumenti</a>."
 
 #: src/Admin/Notice.php
 msgid "Cosmic Cache could not write the advanced-cache.php drop-in (missing template or unwritable wp-content). Re-upload the complete plugin folder, then deactivate and reactivate."
@@ -1093,3 +986,28 @@ msgstr "La cache non è stata svuotata: questa azione richiede una richiesta POS
 
 msgid "You do not have permission to purge the cache."
 msgstr "Non hai i permessi per svuotare la cache."
+
+msgid "%s URL had no cached files."
+msgid_plural "%s URLs had no cached files."
+msgstr[0] "%s URL senza file in cache."
+msgstr[1] "%s URL senza file in cache."
+
+msgid "%s cache file removed."
+msgid_plural "%s cache files removed."
+msgstr[0] "%s file di cache rimosso."
+msgstr[1] "%s file di cache rimossi."
+
+msgid "Cosmic Cache had %1$s cache write failure. Check disk space and permissions. <a href=\"%2$s\">Tools tab</a> for diagnostics."
+msgid_plural "Cosmic Cache had %1$s cache write failures. Check disk space and permissions. <a href=\"%2$s\">Tools tab</a> for diagnostics."
+msgstr[0] "Cosmic Cache ha avuto %1$s errore di scrittura cache. Controlla spazio su disco e permessi. <a href=\"%2$s\">Scheda Strumenti</a> per la diagnostica."
+msgstr[1] "Cosmic Cache ha avuto %1$s errori di scrittura cache. Controlla spazio su disco e permessi. <a href=\"%2$s\">Scheda Strumenti</a> per la diagnostica."
+
+msgid "Cosmic Cache had %s cache write failure — caching is effectively broken. Check disk space and permissions in the cache directory."
+msgid_plural "Cosmic Cache had %s cache write failures — caching is effectively broken. Check disk space and permissions in the cache directory."
+msgstr[0] "Cosmic Cache ha avuto %s errore di scrittura cache — la cache è di fatto non funzionante. Controlla spazio su disco e permessi nella directory della cache."
+msgstr[1] "Cosmic Cache ha avuto %s errori di scrittura cache — la cache è di fatto non funzionante. Controlla spazio su disco e permessi nella directory della cache."
+
+msgid "Processed %s URL."
+msgid_plural "Processed %s URLs."
+msgstr[0] "Elaborato %s URL."
+msgstr[1] "Elaborati %s URL."

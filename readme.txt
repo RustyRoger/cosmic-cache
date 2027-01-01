@@ -109,6 +109,8 @@ from a persistent queue on the next tick.
 == Changelog ==
 
 = 1.2.0 =
+* Purge URL(s) reports processed URLs separately from cache files removed and
+  flags URLs with no cached files; count messages use plural forms.
 * Admin bar "Clear cache" is now a confirmed POST with redirect and one-shot
   feedback notice; refreshing the page no longer purges again.
 * Admin Tools preload: explicit skip reasons (cache off, lock busy, bypass UA

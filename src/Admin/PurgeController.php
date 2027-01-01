@@ -41,14 +41,16 @@ final class PurgeController {
 
 	public function purge_all(): void {
 		$this->authorize();
-		$count = \CosmicCache\Plugin::instance()->purger()->purge_all();
+		$count   = \CosmicCache\Plugin::instance()->purger()->purge_all();
+		$message = sprintf(
+			/* translators: %s: number of cache files removed. */
+			_n( 'Cache purged (%s file removed).', 'Cache purged (%s files removed).', $count, 'cosmic-cache' ),
+			number_format_i18n( $count )
+		);
 		wp_send_json_success(
 			array(
-				'message' => sprintf(
-					/* translators: %d: files removed. */
-					__( 'Cache purged (%d files removed).', 'cosmic-cache' ),
-					$count
-				),
+				'message' => $message,
+				'files'   => (int) $count,
 			)
 		);
 	}
@@ -63,14 +65,34 @@ final class PurgeController {
 			wp_send_json_error( array( 'message' => __( 'No URLs provided.', 'cosmic-cache' ) ), 400 );
 		}
 
-		$count = \CosmicCache\Plugin::instance()->purger()->purge_urls( $urls );
+		$report  = \CosmicCache\Plugin::instance()->purger()->purge_urls_report( $urls );
+		$total   = (int) $report['urls'];
+		$files   = (int) $report['files'];
+		$missing = array_values( array_map( 'strval', (array) $report['missing'] ) );
+
+		$message = sprintf(
+			/* translators: %s: number of URLs processed. */
+			_n( 'Processed %s URL.', 'Processed %s URLs.', $total, 'cosmic-cache' ),
+			number_format_i18n( $total )
+		) . ' ' . sprintf(
+			/* translators: %s: number of cache files removed. */
+			_n( '%s cache file removed.', '%s cache files removed.', $files, 'cosmic-cache' ),
+			number_format_i18n( $files )
+		);
+		if ( $missing ) {
+			$message .= ' ' . sprintf(
+				/* translators: %s: number of URLs that had no cached files. */
+				_n( '%s URL had no cached files.', '%s URLs had no cached files.', count( $missing ), 'cosmic-cache' ),
+				number_format_i18n( count( $missing ) )
+			);
+		}
+
 		wp_send_json_success(
 			array(
-				'message' => sprintf(
-					/* translators: %d: URLs purged. */
-					__( 'Purged %d URLs.', 'cosmic-cache' ),
-					$count
-				),
+				'message' => $message,
+				'urls'    => $total,
+				'files'   => $files,
+				'missing' => $missing,
 			)
 		);
 	}

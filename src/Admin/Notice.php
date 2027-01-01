@@ -106,17 +106,28 @@ final class Notice {
 		// Write failures.
 		$failures = (int) get_option( 'cosmic_cache_write_failures', 0 );
 		if ( $failures > 0 ) {
+			$formatted = number_format_i18n( $failures );
 			if ( $failures >= 100 ) {
 				$this->echo_error( sprintf(
-					/* translators: %d: number of failures. */
-					__( 'Cosmic Cache had %d cache write failures — caching is effectively broken. Check disk space and permissions in the cache directory.', 'cosmic-cache' ),
-					$failures
+					/* translators: %s: number of failures. */
+					_n(
+						'Cosmic Cache had %s cache write failure — caching is effectively broken. Check disk space and permissions in the cache directory.',
+						'Cosmic Cache had %s cache write failures — caching is effectively broken. Check disk space and permissions in the cache directory.',
+						$failures,
+						'cosmic-cache'
+					),
+					$formatted
 				) );
 			} else {
 				$this->echo_warning( sprintf(
-					/* translators: %d: number of failures. */
-					__( 'Cosmic Cache had %d cache write failure(s). Check disk space and permissions. <a href="%s">Tools tab</a> for diagnostics.', 'cosmic-cache' ),
-					$failures,
+					/* translators: 1: number of failures, 2: Tools tab URL. */
+					_n(
+						'Cosmic Cache had %1$s cache write failure. Check disk space and permissions. <a href="%2$s">Tools tab</a> for diagnostics.',
+						'Cosmic Cache had %1$s cache write failures. Check disk space and permissions. <a href="%2$s">Tools tab</a> for diagnostics.',
+						$failures,
+						'cosmic-cache'
+					),
+					$formatted,
 					esc_url( admin_url( 'options-general.php?page=cosmic-cache&tab=tools' ) )
 				) );
 			}

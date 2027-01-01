@@ -333,6 +333,22 @@ class PurgerTest extends TestCase {
 		$this->assertFileExists( $this->path( $home ) );
 	}
 
+	public function test_purge_urls_report_counts_urls_files_and_missing_urls(): void {
+		$url      = 'https://example.com/hello-world/';
+		$base     = sha1( $url );
+		$missing  = 'https://example.com/never-cached/';
+		file_put_contents( $this->path( $base ), 'x' );
+		file_put_contents( $this->path( $base ) . '.gz', 'x' );
+
+		$purger = new Purger();
+		$report = $purger->purge_urls_report( array( $url, $missing ), $this->settings() );
+
+		$this->assertSame( 2, $report['urls'] );
+		$this->assertSame( 2, $report['files'] );
+		$this->assertSame( array( $missing ), $report['missing'] );
+		$this->assertSame( 0, $purger->purge_urls( array( $url ), $this->settings() ) );
+		}
+
 	public function test_purge_url_removes_vary_siblings(): void {
 		$base     = sha1( 'https://example.com/hello-world/' );
 		$sibling  = $base . '.vary-' . sha1( 'mobile' ) . '.html';

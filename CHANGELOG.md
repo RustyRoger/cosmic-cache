@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Purge/admin count messages** (UI-M6, F-06): "Purge URL(s)" now
+  distinguishes processed URLs from cache files removed and lists URLs with no
+  cached files; purge and write-failure messages use singular/plural forms and
+  locale-formatted numbers.
 - **Admin bar Clear cache** (UI-H3, F-14): replaced the nonce-guarded GET
   link with a confirmed POST form to `admin-post.php` and a PRG redirect with
   a one-shot success/error notice; GET requests and invalid nonces never

@@ -1,13 +1,25 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Cosmic Cache 1.2.0\n"
-"POT-Creation-Date: 2027-01-01 19:00+0000\n"
+"POT-Creation-Date: 2027-01-01 19:03+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Language-Team: none\n"
 "X-Generator: cosmic-cache build.sh\n"
 "X-Domain: cosmic-cache\n"
+
+#: src/Admin/PurgeController.php:85
+msgid "%s URL had no cached files."
+msgid_plural "%s URLs had no cached files."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/Admin/PurgeController.php:79
+msgid "%s cache file removed."
+msgid_plural "%s cache files removed."
+msgstr[0] ""
+msgstr[1] ""
 
 #: src/Admin/Notice.php:103
 msgid "A non-Cosmic advanced-cache drop-in is installed; Cosmic Cache will not overwrite it."
@@ -85,11 +97,7 @@ msgstr ""
 msgid "Cache mobile separately"
 msgstr ""
 
-#: src/Admin/PurgeController.php:49
-msgid "Cache purged (%d files removed)."
-msgstr ""
-
-#: src/Cache/Purger.php:176
+#: src/Admin/PurgeController.php:47 src/Cache/Purger.php:176
 msgid "Cache purged (%s file removed)."
 msgid_plural "Cache purged (%s files removed)."
 msgstr[0] ""
@@ -123,19 +131,19 @@ msgstr ""
 msgid "Cosmic Cache cache directory is not writable: %s"
 msgstr ""
 
-#: src/Admin/Notice.php:150
+#: src/Admin/Notice.php:161
 msgid "Cosmic Cache could not add WP_CACHE to wp-config.php (not writable). The page cache is disabled until you add it manually."
 msgstr ""
 
-#: src/Admin/Notice.php:158
+#: src/Admin/Notice.php:169
 msgid "Cosmic Cache could not create its cache directory. Check permissions on wp-content/cache."
 msgstr ""
 
-#: src/Admin/Notice.php:162
+#: src/Admin/Notice.php:173
 msgid "Cosmic Cache could not regenerate its drop-ins after the update. Check wp-content permissions, then deactivate and reactivate."
 msgstr ""
 
-#: src/Admin/Notice.php:156
+#: src/Admin/Notice.php:167
 msgid "Cosmic Cache could not write its config file."
 msgstr ""
 
@@ -143,15 +151,15 @@ msgstr ""
 msgid "Cosmic Cache could not write its runtime config file, so the settings were not saved. Check the cache directory permissions and try again."
 msgstr ""
 
-#: src/Admin/Notice.php:166
+#: src/Admin/Notice.php:177
 msgid "Cosmic Cache could not write the advanced-cache.php drop-in (missing template or unwritable wp-content). Re-upload the complete plugin folder, then deactivate and reactivate."
 msgstr ""
 
-#: src/Admin/Notice.php:160
+#: src/Admin/Notice.php:171
 msgid "Cosmic Cache could not write the object-cache drop-in. Check the backend extension and wp-content permissions, then reactivate."
 msgstr ""
 
-#: src/Admin/Notice.php:148
+#: src/Admin/Notice.php:159
 msgid "Cosmic Cache could not write to wp-content. Cache is disabled."
 msgstr ""
 
@@ -159,17 +167,21 @@ msgstr ""
 msgid "Cosmic Cache does not yet support WordPress multisite. Caching is disabled on this network; define <code>COSMIC_CACHE_ALLOW_MULTISITE</code> to opt in (unsupported)."
 msgstr ""
 
-#: src/Admin/Notice.php:164
+#: src/Admin/Notice.php:175
 msgid "Cosmic Cache found an existing advanced-cache.php it did not generate and left it untouched."
 msgstr ""
 
-#: src/Admin/Notice.php:118
-msgid "Cosmic Cache had %d cache write failure(s). Check disk space and permissions. <a href=\"%s\">Tools tab</a> for diagnostics."
-msgstr ""
+#: src/Admin/Notice.php:124
+msgid "Cosmic Cache had %1$s cache write failure. Check disk space and permissions. <a href=\"%2$s\">Tools tab</a> for diagnostics."
+msgid_plural "Cosmic Cache had %1$s cache write failures. Check disk space and permissions. <a href=\"%2$s\">Tools tab</a> for diagnostics."
+msgstr[0] ""
+msgstr[1] ""
 
-#: src/Admin/Notice.php:112
-msgid "Cosmic Cache had %d cache write failures — caching is effectively broken. Check disk space and permissions in the cache directory."
-msgstr ""
+#: src/Admin/Notice.php:113
+msgid "Cosmic Cache had %s cache write failure — caching is effectively broken. Check disk space and permissions in the cache directory."
+msgid_plural "Cosmic Cache had %s cache write failures — caching is effectively broken. Check disk space and permissions in the cache directory."
+msgstr[0] ""
+msgstr[1] ""
 
 #: src/Admin/Notice.php:67
 msgid "Cosmic Cache is active but the advanced-cache drop-in is missing. Deactivate and reactivate the plugin."
@@ -179,7 +191,7 @@ msgstr ""
 msgid "Cosmic Cache needs <code>WP_CACHE</code> defined as true in wp-config.php to serve the page cache."
 msgstr ""
 
-#: src/Admin/Notice.php:168
+#: src/Admin/Notice.php:179
 msgid "Cosmic Cache needs attention."
 msgstr ""
 
@@ -195,15 +207,15 @@ msgstr ""
 msgid "Cosmic Cache requires PHP 8.0 or newer."
 msgstr ""
 
-#: src/Admin/Notice.php:152
+#: src/Admin/Notice.php:163
 msgid "Cosmic Cache respects WP_CACHE defined as false in wp-config.php and did not modify it. Set it to true to enable the page cache."
 msgstr ""
 
-#: src/Admin/Notice.php:154
+#: src/Admin/Notice.php:165
 msgid "Cosmic Cache will not modify a symlinked wp-config.php. Add define( 'WP_CACHE', true ); manually to enable the page cache."
 msgstr ""
 
-#: src/Admin/PurgeController.php:227
+#: src/Admin/PurgeController.php:249
 msgid "Could not apply the draft."
 msgstr ""
 
@@ -215,7 +227,7 @@ msgstr ""
 msgid "Critical CSS"
 msgstr ""
 
-#: src/Admin/PurgeController.php:224
+#: src/Admin/PurgeController.php:246
 msgid "Critical CSS applied (previous snippet kept for revert)."
 msgstr ""
 
@@ -231,11 +243,11 @@ msgstr ""
 msgid "Critical CSS generation hit its time budget — no draft was saved. Try fewer URLs."
 msgstr ""
 
-#: src/Admin/PurgeController.php:182 src/Optimization/CriticalGenerator.php:86
+#: src/Admin/PurgeController.php:204 src/Optimization/CriticalGenerator.php:86
 msgid "Critical CSS generation needs the PHP DOM extension (ext-dom), which is not available on this server."
 msgstr ""
 
-#: src/Admin/PurgeController.php:251
+#: src/Admin/PurgeController.php:273
 msgid "Critical CSS reverted to the previous snippet."
 msgstr ""
 
@@ -279,7 +291,7 @@ msgstr ""
 msgid "Draft critical CSS preview"
 msgstr ""
 
-#: src/Admin/PurgeController.php:239
+#: src/Admin/PurgeController.php:261
 msgid "Draft discarded."
 msgstr ""
 
@@ -291,11 +303,11 @@ msgstr ""
 msgid "Draft exceeds the inline size cap. Apply it anyway?"
 msgstr ""
 
-#: src/Admin/PurgeController.php:216
+#: src/Admin/PurgeController.php:238
 msgid "Draft exceeds the inline size cap. Confirm to apply it anyway."
 msgstr ""
 
-#: src/Admin/PurgeController.php:267
+#: src/Admin/PurgeController.php:289
 msgid "Draft ready: %1$d rules kept, %2$d dropped, %3$d bytes. Review it below, then Apply or Discard."
 msgstr ""
 
@@ -447,7 +459,7 @@ msgstr ""
 msgid "Never cache these. Plain paths (/cart), wildcards (/cart*) or delimited regex patterns (~^/checkout/.+~). One per line."
 msgstr ""
 
-#: src/Admin/PurgeController.php:63 src/Optimization/CriticalGenerator.php:91
+#: src/Admin/PurgeController.php:65 src/Optimization/CriticalGenerator.php:91
 msgid "No URLs provided."
 msgstr ""
 
@@ -455,7 +467,7 @@ msgstr ""
 msgid "No debug log yet."
 msgstr ""
 
-#: src/Admin/PurgeController.php:209
+#: src/Admin/PurgeController.php:231
 msgid "No generated draft to apply."
 msgstr ""
 
@@ -467,7 +479,7 @@ msgstr ""
 msgid "No page could be analyzed — no draft was saved."
 msgstr ""
 
-#: src/Admin/PurgeController.php:254
+#: src/Admin/PurgeController.php:276
 msgid "No previous snippet to revert to."
 msgstr ""
 
@@ -535,7 +547,7 @@ msgstr ""
 msgid "Preload"
 msgstr ""
 
-#: src/Admin/PurgeController.php:144
+#: src/Admin/PurgeController.php:166
 msgid "Preload batch finished: %1$s requested, %2$s cached. %3$s URLs queued for background processing."
 msgstr ""
 
@@ -547,15 +559,15 @@ msgstr ""
 msgid "Preload cannot cache pages while these bypass user-agent patterns match the preloader user agent (Cosmic Cache Preloader/1.0): %s"
 msgstr ""
 
-#: src/Admin/PurgeController.php:152
+#: src/Admin/PurgeController.php:174
 msgid "Preload finished: %1$s requested, %2$s cached."
 msgstr ""
 
-#: src/Admin/PurgeController.php:140
+#: src/Admin/PurgeController.php:162
 msgid "Preload finished: all discovered URLs are already cached and fresh."
 msgstr ""
 
-#: src/Admin/PurgeController.php:138
+#: src/Admin/PurgeController.php:160
 msgid "Preload found no eligible URLs to crawl."
 msgstr ""
 
@@ -571,21 +583,27 @@ msgstr ""
 msgid "Preload sitemap URL"
 msgstr ""
 
-#: src/Admin/PurgeController.php:101
+#: src/Admin/PurgeController.php:123
 msgid "Preload skipped: another preload run is already in progress. Try again once it finishes."
 msgstr ""
 
-#: src/Admin/PurgeController.php:85 src/Admin/PurgeController.php:126
+#: src/Admin/PurgeController.php:107 src/Admin/PurgeController.php:148
 msgid "Preload skipped: the page cache is disabled."
 msgstr ""
 
-#: src/Admin/PurgeController.php:113
+#: src/Admin/PurgeController.php:135
 msgid "Preload skipped: these bypass user-agent patterns also match the preloader user agent (Cosmic Cache Preloader/1.0): %s. Adjust or remove them to let preload cache pages."
 msgstr ""
 
 #: src/Admin/SettingsPage.php:285
 msgid "Preview draft CSS"
 msgstr ""
+
+#: src/Admin/PurgeController.php:75
+msgid "Processed %s URL."
+msgid_plural "Processed %s URLs."
+msgstr[0] ""
+msgstr[1] ""
 
 #: views/tools.php:27
 msgid "Purge URL(s)"
@@ -617,10 +635,6 @@ msgstr ""
 
 #: src/Cache/Purger.php:130
 msgid "Purge the entire cache? Visitors will hit a cold cache."
-msgstr ""
-
-#: src/Admin/PurgeController.php:71
-msgid "Purged %d URLs."
 msgstr ""
 
 #: views/object-cache.php:40
@@ -819,7 +833,7 @@ msgstr ""
 msgid "You have unsaved changes in this form. Continue and reload? Unsaved changes will be lost."
 msgstr ""
 
-#: src/Admin/Notice.php:133
+#: src/Admin/Notice.php:144
 msgid "Your theme or plugins changed — the pasted Critical CSS may be stale (suboptimal paint, no breakage). <a href=\"%s\">Regenerate it in the Optimization tab</a>, then save to clear this notice."
 msgstr ""
 
