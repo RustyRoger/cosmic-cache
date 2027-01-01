@@ -3,6 +3,9 @@ name: Release
 # Cut a release by pushing a tag: git tag -a vX.Y.Z -m "..." && git push origin vX.Y.Z
 # The guard job fails the run when the tag does not match the versioned files,
 # so CHANGELOG + readme.txt + plugin header must be synced BEFORE tagging.
+# The full CI gate (unit, static analysis, integration) must pass before the
+# GitHub Release is created. The wordpress.org SVN mirror is opt-in through the
+# ENABLE_WPORG_DEPLOY repository variable.
 on:
   push:
     tags: [ 'v*' ]
@@ -10,10 +13,15 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   guard:
     name: Version coherence guard
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -27,10 +35,15 @@ jobs:
       - name: Verify tag, versioned files and POT
         run: bash bin/verify-release.sh "${GITHUB_REF_NAME#v}"
 
+  ci:
+    name: CI gate
+    uses: ./.github/workflows/ci.yml
+
   release:
     name: Build zip + GitHub Release
-    needs: [ guard ]
+    needs: [ guard, ci ]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -81,3 +94,10 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           fail_on_unmatched_files: true
           files: cosmic-cache.zip
+
+  deploy-wporg:
+    name: Deploy to wordpress.org
+    needs: [ release ]
+    if: ${{ vars.ENABLE_WPORG_DEPLOY == 'true' && !contains(github.ref_name, '-') }}
+    uses: ./.github/workflows/deploy-wporg.yml
+    secrets: inherit

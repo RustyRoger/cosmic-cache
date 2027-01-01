@@ -2,7 +2,9 @@
 #
 # Updates banners, icons, screenshots or the readme (e.g. "Tested up to")
 # without cutting a new version. Runs on main only when nothing but the
-# readme and wporg assets changed; otherwise it bails safely.
+# readme and wporg assets changed; otherwise it bails safely. Disabled by
+# default until the repository variable ENABLE_WPORG_DEPLOY=true and the
+# SVN_USERNAME/SVN_PASSWORD secrets are configured.
 name: wordpress.org readme/assets update
 
 on:
@@ -10,10 +12,19 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
+concurrency:
+  group: wporg-assets-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   check:
     name: Check asset-only diff
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: vars.ENABLE_WPORG_DEPLOY == 'true'
     outputs:
       deploy: ${{ steps.scope.outputs.deploy }}
     steps:
@@ -52,12 +63,13 @@ jobs:
     needs: [check]
     if: needs.check.outputs.deploy == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: WordPress.org readme/assets update
-        uses: 10up/action-wordpress-plugin-asset-update@stable
+        uses: 10up/action-wordpress-plugin-asset-update@2480306f6f693672726d08b5917ea114cb2825f7 # 2.2.0
         env:
           SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
           SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}

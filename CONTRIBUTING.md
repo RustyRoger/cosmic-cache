@@ -82,7 +82,11 @@ Use conventional-commit style prefixes: `feat:`, `fix:`, `docs:`, `test:`,
   the `CHANGELOG.md` section in sync — the `guard` job blocks mismatched tags.
 - `readme.txt` Tags must stay at 5 or fewer (directory anti-spam rule).
 - Release: `git tag -a vX.Y.Z -m "..." && git push origin main vX.Y.Z`.
-  The `release` workflow publishes the GitHub Release; the
-  `deploy-wporg` workflow mirrors the tag to the wordpress.org SVN
-  (needs `SVN_USERNAME`/`SVN_PASSWORD` secrets). Store banners/icons live in
-  `.wordpress-org/` and are synced by the deploy and `wporg-assets` workflows.
+  `release.yml` runs the full CI gate (unit tests, PHPStan, PHPCS,
+  integration) before it publishes the GitHub Release. The `deploy-wporg`
+  workflow mirrors the tag to the wordpress.org SVN only when the repository
+  variable `ENABLE_WPORG_DEPLOY` is set to `true` and the release tag is not a
+  prerelease (`-`); it also needs the `SVN_USERNAME`/`SVN_PASSWORD` secrets.
+  Store banners/icons live in `.wordpress-org/` and are synced by the deploy
+  and `wporg-assets` workflows; `wporg-assets` is gated by the same
+  `ENABLE_WPORG_DEPLOY` variable.

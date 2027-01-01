@@ -81,15 +81,41 @@ class PackagingTest extends TestCase {
 		$release = (string) file_get_contents( $root . '/.github/workflows/release.yml' );
 		$deploy  = (string) file_get_contents( $root . '/.github/workflows/deploy-wporg.yml' );
 		$assets  = (string) file_get_contents( $root . '/.github/workflows/wporg-assets.yml' );
+		$ci      = (string) file_get_contents( $root . '/.github/workflows/ci.yml' );
 
 		$this->assertStringContainsString( 'bin/verify-release.sh', $release );
+		$this->assertStringContainsString( 'uses: ./.github/workflows/ci.yml', $release );
+		$this->assertMatchesRegularExpression( '/needs:\s*\[\s*guard\s*,\s*ci\s*\]/', $release );
 		$this->assertStringContainsString( 'vendor/bin/phpstan', $release );
 		$this->assertStringContainsString( 'vendor/bin/phpcs', $release );
-		$this->assertMatchesRegularExpression( '/needs:\s*\[\s*guard\s*\]/', $release );
+		$this->assertStringContainsString( "vars.ENABLE_WPORG_DEPLOY == 'true'", $release );
+		$this->assertStringContainsString( "!contains(github.ref_name, '-')", $release );
+		$this->assertStringContainsString( 'uses: ./.github/workflows/deploy-wporg.yml', $release );
+
 		$this->assertStringContainsString( 'bin/verify-release.sh', $deploy );
+		$this->assertStringContainsString( 'workflow_call:', $deploy );
 		$this->assertMatchesRegularExpression( '/needs:\s*\[\s*guard\s*\]/', $deploy );
+		$this->assertStringContainsString( "!contains(github.ref_name, '-')", $deploy );
+		$this->assertStringNotContainsString( '@stable', $deploy );
+
 		$this->assertStringContainsString( 'git diff --name-only', $assets );
 		$this->assertStringContainsString( 'needs: [check]', $assets );
 		$this->assertStringContainsString( "needs.check.outputs.deploy == 'true'", $assets );
+		$this->assertStringContainsString( "vars.ENABLE_WPORG_DEPLOY == 'true'", $assets );
+		$this->assertStringNotContainsString( '@stable', $assets );
+
+		$this->assertStringContainsString( 'workflow_call:', $ci );
+		foreach ( array( 'bootstrap.sh', 'smoke.sh', 'extended.sh', 'deactivate.sh', 'sendfile.sh' ) as $script ) {
+			$this->assertStringContainsString( 'tests/integration/' . $script, $ci );
+		}
+		$this->assertStringContainsString( 'ps -q redis', $ci );
+		$this->assertStringNotContainsString( 'cosmic_redis_1', $ci );
+	}
+
+	public function test_composer_lock_is_tracked_for_reproducible_ci(): void {
+		$root = dirname( __DIR__, 2 );
+
+		$this->assertFileExists( $root . '/composer.lock' );
+		$this->assertStringNotContainsString( 'composer.lock', (string) file_get_contents( $root . '/.gitignore' ) );
 	}
 }

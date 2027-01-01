@@ -1,25 +1,31 @@
-# Deploy to wordpress.org on version tags (v*).
+# Deploy to wordpress.org. Disabled by default.
 #
-# Prerequisites (one-time):
+# Activation (one-time):
 #   1. Plugin approved in the wordpress.org directory.
-#   2. Repository secrets SVN_USERNAME + SVN_PASSWORD (wordpress.org
-#      credentials) set in Settings → Secrets and variables → Actions.
-#   3. SLUG matches the approved wordpress.org slug.
+#   2. Set the repository variable ENABLE_WPORG_DEPLOY=true in
+#      Settings -> Secrets and variables -> Actions -> Variables.
+#   3. Repository secrets SVN_USERNAME + SVN_PASSWORD (wordpress.org
+#      credentials) set in Settings -> Secrets and variables -> Actions.
+#   4. SLUG matches the approved wordpress.org slug.
 #
-# Flow: git tag -a vX.Y.Z -m "..." && git push origin main vX.Y.Z
-# The action commits the tag contents to SVN trunk + tags/X.Y.Z,
-# respecting .distignore, and maps .wordpress-org/ to SVN assets/.
+# Flow: called by release.yml after the CI gate and GitHub Release, for
+# stable tags only (prerelease tags containing '-' are skipped). The action
+# commits the tag contents to SVN trunk + tags/X.Y.Z, respecting .distignore,
+# and maps .wordpress-org/ to SVN assets/.
 name: Deploy to wordpress.org
 
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   guard:
     name: Version coherence guard
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: ${{ !contains(github.ref_name, '-') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -37,12 +43,13 @@ jobs:
     name: SVN deploy
     needs: [guard]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: WordPress.org plugin deploy
-        uses: 10up/action-wordpress-plugin-deploy@stable
+        uses: 10up/action-wordpress-plugin-deploy@54bd289b8525fd23a5c365ec369185f2966529c2 # 2.3.0
         env:
           SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
           SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}

@@ -497,7 +497,7 @@ Actions:
 - Manual performance gate: cache hit must not boot WP — assert `did_action('init') === 0` and `X-Cache: HIT` header present.
 - Automated perf check in CI: a warm-cache hit completes in <5ms PHP execution (measured on the `wp-env` container against `time` around `readfile()`, excluding PHP-FPM overhead); fails the pipeline when exceeded.
 - Release gate: `bash bin/verify-release.sh <version>` checks the plugin header, `COSMIC_CACHE_VERSION`, `readme.txt` Stable tag/changelog, `CHANGELOG.md` section and POT `Project-Id-Version`; `php bin/extract-pot.php --check` rejects stale translation templates. Both are required by release/deploy workflows, and release builds run PHPStan + PHPCS before packaging.
-- i18n extraction is tokenizer-based (comments/dynamic strings ignored; concatenated literals, PHP escapes, contexts and plural forms preserved); the wordpress.org readme/assets workflow only runs when the push diff touches `readme.txt` or `.wordpress-org/`.
+- i18n extraction is tokenizer-based (comments/dynamic strings ignored; concatenated literals, PHP escapes, contexts and plural forms preserved); the wordpress.org readme/assets workflow only runs when the push diff touches `readme.txt` or `.wordpress-org/` and only when `ENABLE_WPORG_DEPLOY=true` is configured.
 
 ---
 
