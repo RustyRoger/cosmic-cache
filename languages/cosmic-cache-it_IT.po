@@ -1020,3 +1020,12 @@ msgstr "Risposta del server non valida. Ricarica la pagina e riprova."
 
 msgid "Working…"
 msgstr "Operazione in corso…"
+
+msgid "Debug logging is off. Enable it with \"wp cosmic debug on\" or by defining COSMIC_CACHE_DEBUG as true in wp-config.php."
+msgstr "La registrazione di debug è disattivata. Attivala con \"wp cosmic debug on\" oppure definendo COSMIC_CACHE_DEBUG come true in wp-config.php."
+
+msgid "Debug logging is on. Disable it with \"wp cosmic debug off\" or by removing the COSMIC_CACHE_DEBUG constant."
+msgstr "La registrazione di debug è attiva. Disattivala con \"wp cosmic debug off\" oppure rimuovendo la costante COSMIC_CACHE_DEBUG."
+
+msgid "These tools need JavaScript. If JavaScript is disabled, use WP-CLI instead: wp cosmic purge, wp cosmic preload and wp cosmic debug on."
+msgstr "Questi strumenti richiedono JavaScript. Se JavaScript è disabilitato, usa WP-CLI: wp cosmic purge, wp cosmic preload e wp cosmic debug on."

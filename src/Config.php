@@ -920,6 +920,56 @@ final class Config {
 	}
 
 	/**
+	 * Read the last N lines of the debug log without loading the whole file
+	 * into memory (F-12). Reads only a bounded tail window and drops the
+	 * partial first line when starting mid-file.
+	 *
+	 * @param int $lines     Number of trailing lines to return.
+	 * @param int $max_bytes Tail window size in bytes.
+	 * @return string Empty when the log does not exist or is empty.
+	 */
+	public static function debugLogTail( int $lines = 100, int $max_bytes = 262144 ): string {
+		$lines     = max( 1, $lines );
+		$max_bytes = max( 1, $max_bytes );
+		$file      = self::cacheDir() . '/' . self::DEBUG_FILE;
+		if ( ! is_file( $file ) ) {
+			return '';
+		}
+		clearstatcache( true, $file );
+		$size = @filesize( $file );
+		if ( false === $size || $size <= 0 ) {
+			return '';
+		}
+		$handle = @fopen( $file, 'rb' );
+		if ( false === $handle ) {
+			return '';
+		}
+		$read = (int) min( $size, $max_bytes );
+		if ( $size > $read ) {
+			fseek( $handle, -$read, SEEK_END );
+		}
+		$data = stream_get_contents( $handle, $read );
+		fclose( $handle );
+		if ( ! is_string( $data ) || '' === $data ) {
+			return '';
+		}
+		if ( $size > $read ) {
+			$newline = strpos( $data, "\n" );
+			if ( false === $newline ) {
+				return '';
+			}
+			$data = substr( $data, $newline + 1 );
+		}
+		$rows = preg_split( '/\r\n|\r|\n/', rtrim( $data, "\r\n" ) );
+		if ( ! is_array( $rows ) || ! $rows ) {
+			return '';
+		}
+		$tail = array_slice( $rows, -$lines );
+		$text = implode( "\n", $tail );
+		return '' === $text ? '' : $text . "\n";
+	}
+
+	/**
 	 * Get the stored schema version.
 	 *
 	 * @return int

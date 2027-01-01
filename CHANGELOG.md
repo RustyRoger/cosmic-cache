@@ -35,6 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Admin Tools debug/no-JS and notice header check** (F-12, F-13, F-18,
+  F-19): the debug log viewer reads only a bounded tail window instead of
+  loading the whole file, shows how to enable/disable logging (`wp cosmic
+  debug on|off` or `COSMIC_CACHE_DEBUG`), and the Tools tab explains the
+  WP-CLI fallback in `<noscript>`; the advanced-cache marker check reads
+  only the file header instead of the full generated drop-in.
 - **Admin AJAX feedback and confirmations** (UI-M1, UI-M9, UI-M10, UI-L3,
   F-15): the result live region stays in the DOM, messages are rendered with
   DOM/textContent instead of HTML, HTTP/network/invalid-JSON failures are

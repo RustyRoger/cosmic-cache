@@ -109,6 +109,9 @@ from a persistent queue on the next tick.
 == Changelog ==
 
 = 1.2.0 =
+* Tools debug log reads only the last 100 lines without loading the whole
+  file, explains how to toggle debug with WP-CLI/constant, and offers a
+  noscript WP-CLI hint; notice drop-in detection reads only the header.
 * Admin AJAX actions: accessible live-region feedback without HTML injection,
   explicit HTTP/network errors, busy buttons, and a confirmation for Purge all.
 * Purge URL(s) reports processed URLs separately from cache files removed and

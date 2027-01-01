@@ -694,3 +694,42 @@ if ( ! function_exists( 'wp_localize_script' ) ) {
 		$GLOBALS['cosmic_test_localized'][ $handle ][ $object_name ] = $l10n;
 	}
 }
+
+if ( ! function_exists( 'settings_fields' ) ) {
+	function settings_fields( $group ) {
+		echo '<input type="hidden" name="option_page" value="' . esc_attr( (string) $group ) . '" />';
+	}
+}
+
+if ( ! function_exists( 'submit_button' ) ) {
+	function submit_button( $text = null ) {
+		echo '<button type="submit" class="button button-primary">Save Changes</button>';
+	}
+}
+
+if ( ! function_exists( 'add_query_arg' ) ) {
+	function add_query_arg( $args, $value = null, $url = null ) {
+		if ( is_array( $args ) ) {
+			$params = $args;
+			$url    = (string) $value;
+		} else {
+			$params = array( $args => $value );
+			$url    = (string) $url;
+		}
+		$fragment = '';
+		$hash     = strpos( $url, '#' );
+		if ( false !== $hash ) {
+			$fragment = substr( $url, $hash );
+			$url      = substr( $url, 0, $hash );
+		}
+		$sep   = false === strpos( $url, '?' ) ? '?' : '&';
+		$parts = array();
+		foreach ( $params as $key => $val ) {
+			if ( null === $val || false === $val ) {
+				continue;
+			}
+			$parts[] = rawurlencode( (string) $key ) . '=' . rawurlencode( (string) $val );
+		}
+		return $url . ( $parts ? $sep . implode( '&', $parts ) : '' ) . $fragment;
+	}
+}

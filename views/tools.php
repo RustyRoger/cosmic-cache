@@ -13,6 +13,11 @@ $preload_blocked = \CosmicCache\Cache\Preloader::bypass_user_agent_patterns( $se
 
 ?>
 <div class="cosmic-tool-result" role="status" aria-live="polite" aria-atomic="true"></div>
+<noscript>
+	<div class="notice notice-warning inline">
+		<p><?php esc_html_e( 'These tools need JavaScript. If JavaScript is disabled, use WP-CLI instead: wp cosmic purge, wp cosmic preload and wp cosmic debug on.', 'cosmic-cache' ); ?></p>
+	</div>
+</noscript>
 <h2><?php esc_html_e( 'Tools', 'cosmic-cache' ); ?></h2>
 
 <table class="form-table" role="presentation">
@@ -60,13 +65,16 @@ $preload_blocked = \CosmicCache\Cache\Preloader::bypass_user_agent_patterns( $se
 	</tr>
 </table>
 
+<h2><?php esc_html_e( 'Debug log', 'cosmic-cache' ); ?></h2>
 <?php if ( $debug_active ) : ?>
-	<h2><?php esc_html_e( 'Debug log', 'cosmic-cache' ); ?></h2>
-	<?php if ( is_file( $debug_file ) ) : ?>
-		<?php $lines = array_slice( file( $debug_file ) ?: array(), -100 ); ?>
-		<textarea readonly rows="14" class="large-text code"><?php echo esc_textarea( implode( '', $lines ) ); ?></textarea>
+	<?php $debug_tail = \CosmicCache\Config::debugLogTail( 100 ); ?>
+	<?php if ( '' !== $debug_tail ) : ?>
+		<textarea readonly rows="14" class="large-text code" aria-label="<?php echo esc_attr__( 'Debug log', 'cosmic-cache' ); ?>"><?php echo esc_textarea( $debug_tail ); ?></textarea>
 		<p class="description"><?php echo esc_html( $debug_file ); ?></p>
+		<p class="description"><?php esc_html_e( 'Debug logging is on. Disable it with "wp cosmic debug off" or by removing the COSMIC_CACHE_DEBUG constant.', 'cosmic-cache' ); ?></p>
 	<?php else : ?>
 		<p class="description"><?php esc_html_e( 'No debug log yet.', 'cosmic-cache' ); ?></p>
 	<?php endif; ?>
+<?php else : ?>
+	<p class="description"><?php esc_html_e( 'Debug logging is off. Enable it with "wp cosmic debug on" or by defining COSMIC_CACHE_DEBUG as true in wp-config.php.', 'cosmic-cache' ); ?></p>
 <?php endif; ?>

@@ -18,6 +18,13 @@ use CosmicCache\Optimization\CriticalCSS;
 
 final class Notice {
 
+	/**
+	 * Bytes inspected at the top of advanced-cache.php to detect our marker.
+	 * Inspecting only the header avoids reading the whole generated drop-in
+	 * on every admin page load (F-19).
+	 */
+	public const ADVANCED_CACHE_HEADER_BYTES = 8192;
+
 	public function __construct() {
 		add_action( 'admin_notices', array( $this, 'render' ) );
 	}
@@ -99,7 +106,7 @@ final class Notice {
 
 		// Non-Cosmic advanced-cache drop-in present.
 		$advanced_file = WP_CONTENT_DIR . '/advanced-cache.php';
-		if ( is_file( $advanced_file ) && false === strpos( (string) file_get_contents( $advanced_file ), 'Cosmic Cache — advanced-cache drop-in' ) ) {
+		if ( is_file( $advanced_file ) && ! self::advanced_cache_is_cosmic( $advanced_file ) ) {
 			$this->echo_warning( __( 'A non-Cosmic advanced-cache drop-in is installed; Cosmic Cache will not overwrite it.', 'cosmic-cache' ) );
 		}
 
@@ -145,6 +152,26 @@ final class Notice {
 				esc_url( admin_url( 'options-general.php?page=cosmic-cache&tab=optimization' ) )
 			) );
 		}
+	}
+
+	/**
+	 * Does the advanced-cache drop-in carry our header marker? Reads only the
+	 * bounded header chunk, never the whole inlined drop-in (F-19).
+	 *
+	 * @param string $path Absolute path to advanced-cache.php.
+	 * @return bool
+	 */
+	public static function advanced_cache_is_cosmic( string $path ): bool {
+		if ( '' === $path || ! is_file( $path ) ) {
+			return false;
+		}
+		$handle = @fopen( $path, 'rb' );
+		if ( false === $handle ) {
+			return false;
+		}
+		$chunk = fread( $handle, self::ADVANCED_CACHE_HEADER_BYTES );
+		fclose( $handle );
+		return is_string( $chunk ) && false !== strpos( $chunk, 'Cosmic Cache — advanced-cache drop-in' );
 	}
 
 	/**
