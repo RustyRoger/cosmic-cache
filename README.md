@@ -152,9 +152,14 @@ Optimization: `minify_html`, `combine_css`, `combine_js`, `defer_js`,
 > enabling.
 > The pasted critical CSS is never auto-regenerated — theme/plugin updates
 > flag it as possibly stale in the admin (with snippet provenance shown in
-> the Optimization tab) until you paste a fresh snippet. The "Generate"
-> button (or `wp cosmic critical-css`) drafts a heuristic snippet from the
-> homepage for review: nothing is ever applied automatically.
+> the Optimization tab) until you paste a fresh snippet; toggling the feature
+> or its excludes does not clear that flag. The "Generate" button (or
+> `wp cosmic critical-css`) drafts a heuristic snippet from the homepage for
+> review: nothing is ever applied automatically. The draft preview (CSS,
+> warnings, over-cap state) is rendered server-side, Apply backs up the
+> previous snippet only after a successful save, and Revert consumes that
+> backup. Destructive review actions and reloads with unsaved form edits ask
+> for confirmation.
 > `lazyload`/`lazyload_iframes` and `remove_query_strings` may mis-handle
 > edge-case HTML.
 

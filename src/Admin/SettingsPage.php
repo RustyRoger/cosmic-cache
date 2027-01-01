@@ -13,6 +13,7 @@ declare( strict_types=1 );
 namespace CosmicCache\Admin;
 
 use CosmicCache\Config;
+use CosmicCache\Optimization\CriticalCSS;
 
 final class SettingsPage {
 
@@ -84,13 +85,15 @@ final class SettingsPage {
 	}
 
 	/**
-	 * Settings keys of the pasted critical CSS snippet. A change here clears
-	 * the stale flag and records fresh provenance meta.
+	 * Settings keys of the pasted critical CSS snippet itself. Only a content
+	 * change clears the stale flag and records fresh provenance meta; toggling
+	 * `critical_css_enabled` or editing excludes must not reset the stale
+	 * warning for the existing snippet (F-08).
 	 *
 	 * @return array<int,string>
 	 */
 	public static function critical_keys(): array {
-		return array( 'critical_css_enabled', 'critical_css', 'critical_css_exclude' );
+		return array( 'critical_css' );
 	}
 
 	/**
@@ -199,8 +202,110 @@ final class SettingsPage {
 			array(
 				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 				'nonce'   => wp_create_nonce( 'cosmic_cache_admin' ),
+				'strings' => array(
+					'generating'        => __( 'Generating — this may take several seconds…', 'cosmic-cache' ),
+					'requestFailed'     => __( 'Request failed.', 'cosmic-cache' ),
+					'networkError'      => __( 'Network error. Check your connection and try again.', 'cosmic-cache' ),
+					'confirmDirty'      => __( 'You have unsaved changes in this form. Continue and reload? Unsaved changes will be lost.', 'cosmic-cache' ),
+					'confirmDiscard'    => __( 'Discard the generated critical CSS draft? This cannot be undone.', 'cosmic-cache' ),
+					'confirmRevert'     => __( 'Revert to the previous critical CSS snippet? The current snippet will be replaced.', 'cosmic-cache' ),
+					'confirmOverCap'    => __( 'Draft exceeds the inline size cap. Apply it anyway?', 'cosmic-cache' ),
+				),
 			)
 		);
+	}
+
+	/**
+	 * Shared server-side renderer for a Critical CSS draft review block.
+	 *
+	 * Used both by the Optimization view (page reload) and by the AJAX
+	 * generate response, so the server-rendered state and the JS-updated
+	 * state never diverge: draft CSS preview, metrics, warnings, over-cap
+	 * state, Apply/Discard and Revert stay identical after Generate (UI-M2,
+	 * UI-M3).
+	 *
+	 * @param array<string,mixed> $draft Draft payload (css, counts, warnings, over_cap, time).
+	 * @return string Escaped HTML.
+	 */
+	public static function critical_review_html( array $draft ): string {
+		$html = '';
+		$css  = isset( $draft['css'] ) && is_string( $draft['css'] ) ? $draft['css'] : '';
+
+		if ( '' !== trim( $css ) ) {
+			$time = isset( $draft['time'] ) ? (int) $draft['time'] : 0;
+			if ( $time > 0 && function_exists( 'date_i18n' ) ) {
+				$when = date_i18n( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $time );
+			} elseif ( $time > 0 ) {
+				$when = gmdate( 'Y-m-d H:i', $time );
+			} else {
+				$when = __( 'just now', 'cosmic-cache' );
+			}
+
+			$html .= '<div class="cosmic-critical-draft">';
+			$html .= '<p class="description">';
+			$html .= esc_html(
+				sprintf(
+					/* translators: 1: rules kept, 2: rules dropped, 3: draft bytes, 4: date. */
+					__( 'Draft waiting for review: %1$d rules kept, %2$d dropped, %3$d bytes, generated %4$s.', 'cosmic-cache' ),
+					(int) ( $draft['kept'] ?? 0 ),
+					(int) ( $draft['dropped'] ?? 0 ),
+					strlen( $css ),
+					$when
+				)
+			);
+			$html .= '</p>';
+
+			$warnings = array();
+			if ( isset( $draft['warnings'] ) && is_array( $draft['warnings'] ) ) {
+				foreach ( $draft['warnings'] as $warning ) {
+					if ( is_scalar( $warning ) && '' !== trim( (string) $warning ) ) {
+						$warnings[] = (string) $warning;
+					}
+				}
+			}
+			if ( $warnings ) {
+				$html .= '<p class="description"><strong>' . esc_html__( 'Warnings:', 'cosmic-cache' ) . '</strong></p>';
+				$html .= '<ul class="description cosmic-critical-warnings">';
+				foreach ( $warnings as $warning ) {
+					$html .= '<li>' . esc_html( $warning ) . '</li>';
+				}
+				$html .= '</ul>';
+			}
+
+			$over_cap = ! empty( $draft['over_cap'] );
+			if ( $over_cap ) {
+				$html .= '<p class="cosmic-critical-over-cap"><strong>'
+					. esc_html__( 'Draft exceeds the inline size cap.', 'cosmic-cache' )
+					. '</strong> '
+					. esc_html__( 'Apply it only after verifying the page renders without a flash of unstyled content.', 'cosmic-cache' )
+					. '</p>';
+			}
+
+			$html .= '<details class="cosmic-critical-preview">';
+			$html .= '<summary>' . esc_html__( 'Preview draft CSS', 'cosmic-cache' ) . '</summary>';
+			$html .= '<textarea class="large-text code" rows="12" readonly="readonly" aria-label="'
+				. esc_attr__( 'Draft critical CSS preview', 'cosmic-cache' ) . '">'
+				. esc_textarea( $css ) . '</textarea>';
+			$html .= '</details>';
+
+			$html .= '<p>';
+			$html .= '<button type="button" class="button button-primary" data-cosmic-action="critical_apply"'
+				. ( $over_cap ? ' data-over-cap="1"' : '' ) . '>'
+				. esc_html__( 'Apply draft', 'cosmic-cache' ) . '</button> ';
+			$html .= '<button type="button" class="button" data-cosmic-action="critical_discard">'
+				. esc_html__( 'Discard draft', 'cosmic-cache' ) . '</button>';
+			$html .= '</p>';
+			$html .= '</div>';
+		}
+
+		if ( CriticalCSS::canRevert() ) {
+			$html .= '<p>';
+			$html .= '<button type="button" class="button" data-cosmic-action="critical_revert">'
+				. esc_html__( 'Revert to previous snippet', 'cosmic-cache' ) . '</button>';
+			$html .= '</p>';
+		}
+
+		return $html;
 	}
 
 	/**

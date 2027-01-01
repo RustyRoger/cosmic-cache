@@ -95,6 +95,18 @@ if ( ! function_exists( 'esc_html_e' ) ) {
 	}
 }
 
+if ( ! function_exists( 'esc_attr__' ) ) {
+	function esc_attr__( $text, $domain = null ) {
+		return $text;
+	}
+}
+
+if ( ! function_exists( 'esc_attr_e' ) ) {
+	function esc_attr_e( $text, $domain = null ) {
+		echo $text;
+	}
+}
+
 if ( ! function_exists( 'add_filter' ) ) {
 	function add_filter( $tag, $callback ) {
 		$store                 = &GLOBALS_filters_store();

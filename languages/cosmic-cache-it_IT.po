@@ -946,3 +946,108 @@ msgstr "Cosmic Cache non è riuscito a scrivere il drop-in advanced-cache.php (t
 
 #~ msgid "Object Cache"
 #~ msgstr "Object Cache"
+
+msgid "Add defer to eligible external scripts when it cannot change execution order. JSON-LD/JSON scripts are never touched."
+msgstr "Aggiungi defer agli script esterni idonei quando non può cambiare l'ordine di esecuzione. Gli script JSON-LD/JSON non vengono mai toccati."
+
+msgid "Apply it only after verifying the page renders without a flash of unstyled content."
+msgstr "Applicalo solo dopo aver verificato che la pagina venga visualizzata senza flash di contenuto non stilizzato."
+
+msgid "Connect and read timeout in seconds (default 0.2, range 0.05–10). Keep it low so a stalled Redis never blocks PHP."
+msgstr "Timeout di connessione e lettura in secondi (predefinito 0.2, intervallo 0.05–10). Mantienilo basso così un Redis bloccato non blocchi mai PHP."
+
+msgid "Cosmic Cache could not create its cache directory. Check permissions on wp-content/cache."
+msgstr "Cosmic Cache non è riuscito a creare la propria directory di cache. Verifica i permessi su wp-content/cache."
+
+msgid "Cosmic Cache could not regenerate its drop-ins after the update. Check wp-content permissions, then deactivate and reactivate."
+msgstr "Cosmic Cache non è riuscito a rigenerare i propri drop-in dopo l'aggiornamento. Verifica i permessi di wp-content, poi disattiva e riattiva."
+
+msgid "Cosmic Cache could not write its runtime config file, so the settings were not saved. Check the cache directory permissions and try again."
+msgstr "Cosmic Cache non è riuscito a scrivere il file di configurazione runtime, quindi le impostazioni non sono state salvate. Verifica i permessi della directory di cache e riprova."
+
+msgid "Cosmic Cache could not write the object-cache drop-in. Check the backend extension and wp-content permissions, then reactivate."
+msgstr "Cosmic Cache non è riuscito a scrivere il drop-in object-cache. Verifica l'estensione backend e i permessi di wp-content, poi riattiva."
+
+msgid "Cosmic Cache object cache is enabled with backend %s, but that extension is not available or enabled."
+msgstr "La cache degli oggetti di Cosmic Cache è attiva con backend %s, ma quell'estensione non è disponibile o non è abilitata."
+
+msgid "Cosmic Cache respects WP_CACHE defined as false in wp-config.php and did not modify it. Set it to true to enable the page cache."
+msgstr "Cosmic Cache rispetta WP_CACHE definito come false in wp-config.php e non lo ha modificato. Impostalo a true per abilitare la cache della pagina."
+
+msgid "Cosmic Cache will not modify a symlinked wp-config.php. Add define( 'WP_CACHE', true ); manually to enable the page cache."
+msgstr "Cosmic Cache non modificherà un wp-config.php che è un collegamento simbolico. Aggiungi manualmente define( 'WP_CACHE', true ); per abilitare la cache della pagina."
+
+msgid "Discard the generated critical CSS draft? This cannot be undone."
+msgstr "Scartare la bozza di CSS critico generata? Questa azione non può essere annullata."
+
+msgid "Draft critical CSS preview"
+msgstr "Anteprima CSS critico bozza"
+
+msgid "Draft exceeds the inline size cap."
+msgstr "La bozza supera il limite di dimensione inline."
+
+msgid "Draft exceeds the inline size cap. Apply it anyway?"
+msgstr "La bozza supera il limite di dimensione inline. Applicarla comunque?"
+
+msgid "Generating — this may take several seconds…"
+msgstr "Generazione in corso — potrebbe richiedere alcuni secondi…"
+
+msgid "Network error. Check your connection and try again."
+msgstr "Errore di rete. Controlla la connessione e riprova."
+
+msgid "Not configured"
+msgstr "Non configurata"
+
+msgid "Optional database index (default 0). Can be overridden by COSMIC_CACHE_REDIS_DATABASE in wp-config.php. Only used when Backend is redis."
+msgstr "Indice database opzionale (predefinito 0). Può essere sovrascritto da COSMIC_CACHE_REDIS_DATABASE in wp-config.php. Usato solo con Backend redis."
+
+msgid "Optional. Defaults to a versioned prefix derived from the database name and table prefix to keep keys unique per site."
+msgstr "Opzionale. Predefinito a un prefisso versionato derivato dal nome del database e dal prefisso delle tabelle per mantenere le chiavi uniche per sito."
+
+msgid "Preview draft CSS"
+msgstr "Anteprima CSS della bozza"
+
+msgid "Read from the COSMIC_CACHE_REDIS_PASSWORD constant or environment variable in wp-config.php (never stored in plugin settings). Use COSMIC_CACHE_REDIS_USERNAME for ACL users, COSMIC_CACHE_REDIS_TLS for TLS, and COSMIC_CACHE_REDIS_DATABASE to override the database index."
+msgstr "Letta dalla costante o variabile d'ambiente COSMIC_CACHE_REDIS_PASSWORD in wp-config.php (mai salvata nelle impostazioni del plugin). Usa COSMIC_CACHE_REDIS_USERNAME per utenti ACL, COSMIC_CACHE_REDIS_TLS per TLS e COSMIC_CACHE_REDIS_DATABASE per sovrascrivere l'indice database."
+
+msgid "Redis database"
+msgstr "Database Redis"
+
+msgid "Redis password"
+msgstr "Password Redis"
+
+msgid "Redis timeout (s)"
+msgstr "Timeout Redis (s)"
+
+msgid "Request failed."
+msgstr "Richiesta non riuscita."
+
+msgid "Revert to the previous critical CSS snippet? The current snippet will be replaced."
+msgstr "Ripristinare lo snippet di CSS critico precedente? Lo snippet attuale verrà sostituito."
+
+msgid "Skipped %s: page HTML exceeds the size limit."
+msgstr "Saltato %s: l'HTML della pagina supera il limite di dimensione."
+
+msgid "Some patterns in %1$s are not valid regular expressions and will never match: %2$s"
+msgstr "Alcuni pattern in %1$s non sono espressioni regolari valide e non corrisponderanno mai: %2$s"
+
+msgid "Strip plain comments and collapse whitespace between tags to a single space. Off by default; never touches text-node or attribute whitespace."
+msgstr "Rimuove i commenti semplici e comprime gli spazi tra i tag a uno spazio singolo. Disattivato per impostazione predefinita; non tocca mai spazi di nodi di testo o attributi."
+
+msgid "Stylesheet %1$s uses unsupported at-rule(s) (%2$s); those rules were not analyzed."
+msgstr "Il foglio di stile %1$s usa at-rule non supportate (%2$s); quelle regole non sono state analizzate."
+
+msgid "The CDN URL must be a valid http(s) origin (for example https://cdn.example.com) without a path, query string or fragment. The previous value was kept."
+msgstr "L'URL CDN deve essere un'origine http(s) valida (ad esempio https://cdn.example.com) senza percorso, query string o frammento. È stato mantenuto il valore precedente."
+
+msgid "The preload sitemap URL must be a valid absolute http(s) URL. The previous value was kept."
+msgstr "L'URL della sitemap di precaricamento deve essere un URL assoluto http(s) valido. È stato mantenuto il valore precedente."
+
+msgid "Warnings:"
+msgstr "Avvisi:"
+
+msgid "You have unsaved changes in this form. Continue and reload? Unsaved changes will be lost."
+msgstr "Hai modifiche non salvate in questo modulo. Continuare e ricaricare? Le modifiche non salvate andranno perse."
+
+msgid "just now"
+msgstr "adesso"

@@ -35,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Critical CSS admin flow** (UI-H2, UI-M2, UI-M3, F-07, F-08): draft review
+  is rendered by one shared server-side helper (read-only CSS preview,
+  warnings, over-cap state, Apply/Discard and Revert) so it survives reload
+  and AJAX Generate identically; Apply backs up only after a successful save,
+  Revert consumes the backup, and each action triggers a single page-cache
+  purge; the stale flag is cleared only when the snippet content changes (not
+  on enabled/exclude toggles); Apply/Discard/Revert ask for confirmation when
+  the settings form has unsaved edits and Discard/Revert confirm explicitly.
 - **Admin settings and configuration consistency** (F-01, F-02, F-03, F-04,
   F-09, F-10): admin saves compile the candidate runtime config before
   persisting and keep the previous option with an error notice when

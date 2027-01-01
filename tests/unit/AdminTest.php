@@ -180,9 +180,58 @@ class AdminTest extends TestCase {
 		}
 
 		$this->assertSame(
-			array( 'critical_css_enabled', 'critical_css', 'critical_css_exclude' ),
+			array( 'critical_css' ),
 			SettingsPage::critical_keys()
 		);
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 */
+	public function test_optimization_view_renders_complete_critical_review_with_draft_over_cap_and_revert(): void {
+		$GLOBALS['cosmic_test_options'] = array(
+			\CosmicCache\Optimization\CriticalCSS::DRAFT_OPTION => array(
+				'css'      => 'body{color:red}',
+				'kept'     => 4,
+				'dropped'  => 2,
+				'bytes'    => 42,
+				'time'     => 1700000000,
+				'warnings' => array( 'Stylesheet fetch failed.' ),
+				'over_cap' => true,
+			),
+			\CosmicCache\Optimization\CriticalCSS::PREV_OPTION  => 'body{color:#000}',
+		);
+		$settings = Config::defaults();
+
+		ob_start();
+		include SettingsPage::view_for( 'optimization' );
+		$out = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'Draft waiting for review: 4 rules kept, 2 dropped, 15 bytes', $out );
+		$this->assertStringContainsString( 'Stylesheet fetch failed.', $out );
+		$this->assertStringContainsString( 'Draft exceeds the inline size cap.', $out );
+		$this->assertStringContainsString( 'data-over-cap="1"', $out );
+		$this->assertStringContainsString( '<details class="cosmic-critical-preview">', $out );
+		$this->assertStringContainsString( 'readonly="readonly"', $out );
+		$this->assertStringContainsString( 'body{color:red}', $out );
+    	$this->assertStringContainsString( 'Draft critical CSS preview', $out );
+		$this->assertStringContainsString( 'data-cosmic-action="critical_discard"', $out );
+		$this->assertStringContainsString( 'data-cosmic-action="critical_revert"', $out );
+
+		$rendered = SettingsPage::critical_review_html(
+			array(
+				'css'      => 'a{color:blue}',
+				'kept'     => 1,
+				'dropped'  => 0,
+				'time'     => 1700000000,
+				'warnings' => array( 'Warning A' ),
+				'over_cap' => false,
+			)
+		);
+		$this->assertStringContainsString( 'a{color:blue}', $rendered );
+		$this->assertStringContainsString( 'Warning A', $rendered );
+		$this->assertStringContainsString( 'data-cosmic-action="critical_revert"', $rendered );
+		$this->assertStringNotContainsString( 'data-over-cap', $rendered );
 	}
 
 	/**

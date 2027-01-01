@@ -118,8 +118,9 @@ final class PurgeController {
 		}
 
 		\CosmicCache\Optimization\CriticalCSS::saveDraft( $result );
+		$saved = \CosmicCache\Optimization\CriticalCSS::draft();
 
-		wp_send_json_success( $this->draft_payload( $result ) );
+		wp_send_json_success( $this->draft_payload( $saved ?: $result ) );
 	}
 
 	/**
@@ -202,6 +203,7 @@ final class PurgeController {
 			'urls'        => array_values( (array) ( $result['urls'] ?? array() ) ),
 			'warnings'    => array_values( (array) ( $result['warnings'] ?? array() ) ),
 			'over_cap'    => ! empty( $result['over_cap'] ),
+			'review_html' => \CosmicCache\Admin\SettingsPage::critical_review_html( $result ),
 		);
 	}
 }

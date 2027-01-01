@@ -337,6 +337,42 @@ class CriticalGeneratorTest extends TestCase {
 		$this->assertTrue( CriticalCSS::revert() );
 		$stored = get_option( Config::OPTION_KEY );
 		$this->assertSame( '', $stored['critical_css'] );
+
+		// Revert consumes the backup: canRevert() is false and a second revert
+		// cannot silently repeat.
+		$this->assertFalse( CriticalCSS::canRevert() );
+		$this->assertFalse( get_option( CriticalCSS::PREV_OPTION, null ) !== null );
+		$this->assertFalse( CriticalCSS::revert() );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 */
+	public function test_failed_apply_keeps_existing_backup_and_current_snippet(): void {
+		$base    = sys_get_temp_dir() . '/cosmic-critical-' . bin2hex( random_bytes( 4 ) );
+		$blocked = $base . '/blocked';
+		mkdir( $base, 0755, true );
+		file_put_contents( $blocked, 'not a directory' );
+		define( 'COSMIC_CACHE_DIR', $blocked );
+
+		$current = array( 'critical_css' => 'body{color:#111}' );
+		$GLOBALS['cosmic_test_options'] = array(
+			Config::OPTION_KEY               => $current,
+			CriticalCSS::DRAFT_OPTION        => array( 'css' => 'body{color:#222}', 'kept' => 1 ),
+			CriticalCSS::PREV_OPTION         => 'body{color:#000}',
+			CriticalCSS::STALE_OPTION        => 1700000000,
+		);
+
+		try {
+			$this->assertFalse( CriticalCSS::applyDraft( Config::defaults() ) );
+			$this->assertSame( 'body{color:#111}', get_option( Config::OPTION_KEY )['critical_css'] );
+			$this->assertSame( 'body{color:#000}', get_option( CriticalCSS::PREV_OPTION ) );
+			$this->assertSame( 'body{color:#222}', CriticalCSS::draft()['css'] );
+			$this->assertTrue( CriticalCSS::isStale() );
+		} finally {
+			@unlink( $blocked );
+			@rmdir( $base );
+		}
 	}
 
 	public function test_apply_empty_draft_fails(): void {

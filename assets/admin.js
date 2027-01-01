@@ -4,6 +4,23 @@
 (function () {
 	'use strict';
 
+	var strings = (window.cosmicCache && window.cosmicCache.strings) || {};
+
+	function t(key, fallback) {
+		return strings[key] || fallback || '';
+	}
+
+	var formDirty = false;
+	var settingsForm = document.querySelector('.cosmic-cache-wrap form');
+	if (settingsForm) {
+		settingsForm.addEventListener('input', function () {
+			formDirty = true;
+		});
+		settingsForm.addEventListener('change', function () {
+			formDirty = true;
+		});
+	}
+
 	function showResult(target, ok, message) {
 		var el = document.querySelector(target);
 		if (!el) {
@@ -27,23 +44,12 @@
 		if (!box) {
 			return;
 		}
-		var html = '<p class="description">Kept ' + esc(data.kept || 0)
-			+ ', dropped ' + esc(data.dropped || 0)
-			+ ', ' + esc(data.bytes || 0) + ' bytes.</p>';
-		if (data.warnings && data.warnings.length) {
-			html += '<ul class="description">';
-			data.warnings.forEach(function (w) {
-				html += '<li>' + esc(w) + '</li>';
-			});
-			html += '</ul>';
+		// The server renders the complete review block (draft preview,
+		// warnings, over-cap state, Apply/Discard and Revert) so the reloaded
+		// page and the AJAX update always show the same markup.
+		if (typeof data.review_html === 'string') {
+			box.innerHTML = data.review_html;
 		}
-		if (data.over_cap) {
-			html += '<p class="description"><strong>Draft exceeds the inline size cap.</strong></p>';
-		}
-		html += '<p><button type="button" class="button button-primary" data-cosmic-action="critical_apply"'
-			+ (data.over_cap ? ' data-over-cap="1"' : '') + '>Apply draft</button> '
-			+ '<button type="button" class="button" data-cosmic-action="critical_discard">Discard draft</button></p>';
-		box.innerHTML = html;
 	}
 
 	function post(action, extra) {
@@ -85,26 +91,35 @@
 		// actions reload so the settings form is never stale.
 		if (action === 'critical_generate') {
 			button.disabled = true;
-			showResult('.cosmic-tool-result', true, 'Generating — this may take several seconds…');
+			showResult('.cosmic-tool-result', true, t('generating', 'Generating — this may take several seconds…'));
 			post(action).then(function (json) {
 				button.disabled = false;
 				if (json && json.success) {
 					showResult('.cosmic-tool-result', true, json.data.message);
 					renderReview(json.data);
 				} else {
-					showResult('.cosmic-tool-result', false, (json && json.data && json.data.message) || 'Request failed.');
+					showResult('.cosmic-tool-result', false, (json && json.data && json.data.message) || t('requestFailed', 'Request failed.'));
 				}
 			}).catch(function () {
 				button.disabled = false;
-				showResult('.cosmic-tool-result', false, 'Network error.');
+				showResult('.cosmic-tool-result', false, t('networkError', 'Network error.'));
 			});
 			return;
 		}
 
 		if (action === 'critical_apply' || action === 'critical_discard' || action === 'critical_revert') {
 			var extra;
+			if (formDirty && !window.confirm(t('confirmDirty', 'You have unsaved changes in this form. Continue and reload? Unsaved changes will be lost.'))) {
+				return;
+			}
+			if (action === 'critical_discard' && !window.confirm(t('confirmDiscard', 'Discard the generated critical CSS draft? This cannot be undone.'))) {
+				return;
+			}
+			if (action === 'critical_revert' && !window.confirm(t('confirmRevert', 'Revert to the previous critical CSS snippet? The current snippet will be replaced.'))) {
+				return;
+			}
 			if (action === 'critical_apply' && button.getAttribute('data-over-cap') === '1') {
-				if (!window.confirm('Draft exceeds the inline size cap. Apply it anyway?')) {
+				if (!window.confirm(t('confirmOverCap', 'Draft exceeds the inline size cap. Apply it anyway?'))) {
 					return;
 				}
 				extra = { force: '1' };
@@ -117,11 +132,11 @@
 							window.location.reload();
 						}, 900);
 					} else {
-						showResult('.cosmic-tool-result', false, (json && json.data && json.data.message) || 'Request failed.');
+						showResult('.cosmic-tool-result', false, (json && json.data && json.data.message) || t('requestFailed', 'Request failed.'));
 					}
 				})
 				.catch(function () {
-					showResult('.cosmic-tool-result', false, 'Network error.');
+					showResult('.cosmic-tool-result', false, t('networkError', 'Network error.'));
 				});
 			return;
 		}
@@ -139,11 +154,11 @@
 				if (json && json.success) {
 					showResult('.cosmic-tool-result', true, json.data.message);
 				} else {
-					showResult('.cosmic-tool-result', false, (json && json.data && json.data.message) || 'Request failed.');
+					showResult('.cosmic-tool-result', false, (json && json.data && json.data.message) || t('requestFailed', 'Request failed.'));
 				}
 			})
 			.catch(function () {
-				showResult('.cosmic-tool-result', false, 'Network error.');
+				showResult('.cosmic-tool-result', false, t('networkError', 'Network error.'));
 			});
 	});
 })();

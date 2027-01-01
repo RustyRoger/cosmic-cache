@@ -201,17 +201,20 @@ final class CriticalCSS {
 			return false;
 		}
 
-		update_option( self::PREV_OPTION, (string) ( $settings['critical_css'] ?? '' ), false );
+		$previous                 = (string) ( $settings['critical_css'] ?? '' );
 		$settings['critical_css'] = $css;
 
 		if ( ! \CosmicCache\Config::save( $settings ) ) {
+			// Keep any existing backup untouched when the save fails.
 			return false;
 		}
 
-		if ( \CosmicCache\Plugin::booted() ) {
-			\CosmicCache\Plugin::instance()->purger()->purge_all();
-		}
+		// Only record the pre-apply snippet after the new value was persisted;
+		// writing it first would clobber a previous backup on a failed save.
+		update_option( self::PREV_OPTION, $previous, false );
 
+		// Config::save() updates the option, which triggers Plugin::sync_settings()
+		// and its single page-cache purge; do not purge a second time here.
 		self::clearStale();
 		self::recordMeta( $css );
 		self::discardDraft();
@@ -219,7 +222,8 @@ final class CriticalCSS {
 	}
 
 	/**
-	 * Restore the pre-apply snippet (one-click revert).
+	 * Restore the pre-apply snippet (one-click revert). The backup is consumed
+	 * on success so a second revert cannot silently restore stale CSS.
 	 *
 	 * @return bool False when no backup exists or the save failed.
 	 */
@@ -238,10 +242,12 @@ final class CriticalCSS {
 			return false;
 		}
 
-		if ( \CosmicCache\Plugin::booted() ) {
-			\CosmicCache\Plugin::instance()->purger()->purge_all();
+		if ( function_exists( 'delete_option' ) ) {
+			delete_option( self::PREV_OPTION );
 		}
 
+		// Config::save() triggers Plugin::sync_settings(), which performs the
+		// single page-cache purge; do not purge again here.
 		self::clearStale();
 		self::recordMeta( $prev );
 		return true;

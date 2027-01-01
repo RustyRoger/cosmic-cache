@@ -127,6 +127,98 @@ namespace CosmicCache\Tests { // phpcs:ignore
 		/**
 		 * @runInSeparateProcess
 		 */
+		public function test_critical_css_changes_clear_stale_only_on_snippet_edit(): void {
+			list( $base, $dir ) = $this->bootFresh();
+
+			try {
+				$GLOBALS['cosmic_test_options'][ Config::OPTION_KEY ] = array(
+					'enabled'       => false,
+					'critical_css'  => 'body{color:#111}',
+				);
+				\CosmicCache\Optimization\CriticalCSS::markStale();
+				$this->assertTrue( \CosmicCache\Optimization\CriticalCSS::isStale() );
+
+				update_option(
+					Config::OPTION_KEY,
+					array(
+						'enabled'               => true,
+						'critical_css_enabled'  => true,
+						'critical_css'          => 'body{color:#111}',
+						'critical_css_exclude'  => array( 'keep' ),
+					),
+					true
+				);
+				$this->assertTrue( \CosmicCache\Optimization\CriticalCSS::isStale() );
+
+				update_option(
+					Config::OPTION_KEY,
+					array(
+						'enabled'               => true,
+						'critical_css_enabled'  => true,
+						'critical_css'          => 'body{color:#333}',
+						'critical_css_exclude'  => array( 'keep' ),
+					),
+					true
+				);
+				$this->assertFalse( \CosmicCache\Optimization\CriticalCSS::isStale() );
+				$this->assertSame( sha1( 'body{color:#333}' ), \CosmicCache\Optimization\CriticalCSS::meta()['hash'] ?? '' );
+			} finally {
+				$this->cleanup( $base, $dir );
+			}
+		}
+
+		/**
+		 * @runInSeparateProcess
+		 */
+		public function test_critical_apply_and_revert_purge_once_and_consume_backup(): void {
+			list( $base, $dir ) = $this->bootFresh();
+
+			try {
+				$GLOBALS['cosmic_test_options'][ Config::OPTION_KEY ] = array(
+					'enabled'      => false,
+					'critical_css' => 'body{color:#111}',
+				);
+				$this->assertTrue( Config::ensureCacheDir() );
+				mkdir( $dir . '/https/example.com', 0755, true );
+				file_put_contents( $dir . '/https/example.com/index.html', 'cached' );
+
+				$purges = 0;
+				add_action(
+					'cosmic_cache_purged_all',
+					static function () use ( &$purges ) {
+						++$purges;
+					}
+				);
+
+				\CosmicCache\Optimization\CriticalCSS::saveDraft(
+					array(
+						'css'     => 'body{color:#222}',
+						'kept'    => 1,
+						'dropped' => 0,
+					)
+				);
+				$this->assertTrue( \CosmicCache\Optimization\CriticalCSS::applyDraft( Config::loadWithoutIntegrations() ) );
+				$this->assertSame( 1, $purges );
+				$this->assertFileDoesNotExist( $dir . '/https/example.com/index.html' );
+				$this->assertSame( 'body{color:#222}', get_option( Config::OPTION_KEY )['critical_css'] );
+				$this->assertSame( 'body{color:#111}', get_option( \CosmicCache\Optimization\CriticalCSS::PREV_OPTION ) );
+
+				// Recreate a cached page, then revert: still exactly one purge
+				// for the revert action and the backup is consumed.
+				file_put_contents( $dir . '/https/example.com/index.html', 'cached-again' );
+				$this->assertTrue( \CosmicCache\Optimization\CriticalCSS::revert() );
+				$this->assertSame( 2, $purges );
+				$this->assertFileDoesNotExist( $dir . '/https/example.com/index.html' );
+				$this->assertSame( 'body{color:#111}', get_option( Config::OPTION_KEY )['critical_css'] );
+				$this->assertFalse( \CosmicCache\Optimization\CriticalCSS::canRevert() );
+			} finally {
+				$this->cleanup( $base, $dir );
+			}
+		}
+
+		/**
+		 * @runInSeparateProcess
+		 */
 		public function test_save_does_not_update_option_when_compile_fails(): void {
 			$base    = sys_get_temp_dir() . '/cosmic-life-' . bin2hex( random_bytes( 4 ) );
 			$blocked = $base . '/blocked';

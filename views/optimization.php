@@ -77,43 +77,15 @@ require __DIR__ . '/field-helpers.php';
 					<button type="button" class="button" data-cosmic-action="critical_generate"><?php esc_html_e( 'Generate from homepage', 'cosmic-cache' ); ?></button>
 				</p>
 				<p class="description"><?php esc_html_e( 'Heuristic, no browser needed: analyzes the homepage stylesheets and saves a draft for review below. Nothing is applied automatically. For more URLs use wp cosmic critical-css.', 'cosmic-cache' ); ?></p>
-				<div class="cosmic-tool-result" role="status" aria-live="polite"></div>
-				<div class="cosmic-critical-review">
-					<?php
-					$critical_draft = \CosmicCache\Optimization\CriticalCSS::draft();
-					if ( ! empty( $critical_draft['css'] ) ) :
-						$critical_draft_when = ! empty( $critical_draft['time'] )
-							? ( function_exists( 'date_i18n' )
-								? date_i18n( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $critical_draft['time'] )
-								: gmdate( 'Y-m-d H:i', (int) $critical_draft['time'] ) )
-							: __( 'unknown date', 'cosmic-cache' );
-						?>
-						<p class="description">
-							<?php
-							echo esc_html( sprintf(
-								/* translators: 1: rules kept, 2: rules dropped, 3: draft bytes, 4: date. */
-								__( 'Draft waiting for review: %1$d rules kept, %2$d dropped, %3$d bytes, generated %4$s.', 'cosmic-cache' ),
-								(int) ( $critical_draft['kept'] ?? 0 ),
-								(int) ( $critical_draft['dropped'] ?? 0 ),
-								strlen( (string) $critical_draft['css'] ),
-								$critical_draft_when
-							) );
-							?>
-						</p>
-						<p>
-							<button type="button" class="button button-primary" data-cosmic-action="critical_apply"<?php echo ! empty( $critical_draft['over_cap'] ) ? ' data-over-cap="1"' : ''; ?>><?php esc_html_e( 'Apply draft', 'cosmic-cache' ); ?></button>
-							<button type="button" class="button" data-cosmic-action="critical_discard"><?php esc_html_e( 'Discard draft', 'cosmic-cache' ); ?></button>
-						</p>
-					<?php endif; ?>
-					<?php if ( \CosmicCache\Optimization\CriticalCSS::canRevert() ) : ?>
-						<p>
-							<button type="button" class="button" data-cosmic-action="critical_revert"><?php esc_html_e( 'Revert to previous snippet', 'cosmic-cache' ); ?></button>
-						</p>
-					<?php endif; ?>
-				</div>
 			<?php else : ?>
 				<p class="description"><?php esc_html_e( 'Generation needs the PHP DOM extension (ext-dom), which is not available on this server. Paste the snippet manually above.', 'cosmic-cache' ); ?></p>
 			<?php endif; ?>
+			<div class="cosmic-tool-result" role="status" aria-live="polite"></div>
+			<div class="cosmic-critical-review">
+				<?php
+				echo \CosmicCache\Admin\SettingsPage::critical_review_html( \CosmicCache\Optimization\CriticalCSS::draft() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped by the renderer.
+				?>
+			</div>
 		</td>
 	</tr>
 	<?php

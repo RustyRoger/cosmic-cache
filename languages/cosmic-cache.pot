@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Cosmic Cache 1.2.0\n"
-"POT-Creation-Date: 2027-01-01 18:50+0000\n"
+"POT-Creation-Date: 2027-01-01 18:53+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -37,8 +37,12 @@ msgstr ""
 msgid "Also store a .gz copy, served to clients advertising gzip. Roughly doubles disk usage; falls back to plain HTML."
 msgstr ""
 
-#: views/optimization.php:104
+#: src/Admin/SettingsPage.php:294
 msgid "Apply draft"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:280
+msgid "Apply it only after verifying the page renders without a flash of unstyled content."
 msgstr ""
 
 #: views/object-cache.php:53
@@ -105,7 +109,7 @@ msgstr ""
 msgid "Connect and read timeout in seconds (default 0.2, range 0.05–10). Keep it low so a stalled Redis never blocks PHP."
 msgstr ""
 
-#: src/Admin/SettingsPage.php:40 src/Admin/SettingsPage.php:41 src/Admin/SettingsPage.php:221
+#: src/Admin/SettingsPage.php:41 src/Admin/SettingsPage.php:42 src/Admin/SettingsPage.php:326
 msgid "Cosmic Cache"
 msgstr ""
 
@@ -193,7 +197,7 @@ msgstr ""
 msgid "Cosmic Cache will not modify a symlinked wp-config.php. Add define( 'WP_CACHE', true ); manually to enable the page cache."
 msgstr ""
 
-#: src/Admin/PurgeController.php:153
+#: src/Admin/PurgeController.php:154
 msgid "Could not apply the draft."
 msgstr ""
 
@@ -205,7 +209,7 @@ msgstr ""
 msgid "Critical CSS"
 msgstr ""
 
-#: src/Admin/PurgeController.php:150
+#: src/Admin/PurgeController.php:151
 msgid "Critical CSS applied (previous snippet kept for revert)."
 msgstr ""
 
@@ -225,7 +229,7 @@ msgstr ""
 msgid "Critical CSS generation needs the PHP DOM extension (ext-dom), which is not available on this server."
 msgstr ""
 
-#: src/Admin/PurgeController.php:177
+#: src/Admin/PurgeController.php:178
 msgid "Critical CSS reverted to the previous snippet."
 msgstr ""
 
@@ -233,7 +237,7 @@ msgstr ""
 msgid "Critical CSS status"
 msgstr ""
 
-#: views/optimization.php:127
+#: views/optimization.php:99
 msgid "DNS prefetch hosts"
 msgstr ""
 
@@ -249,7 +253,7 @@ msgstr ""
 msgid "Defer JavaScript"
 msgstr ""
 
-#: views/optimization.php:126
+#: views/optimization.php:98
 msgid "Defer excludes"
 msgstr ""
 
@@ -257,23 +261,39 @@ msgstr ""
 msgid "Delete every cached page everywhere on the site."
 msgstr ""
 
-#: views/optimization.php:105
+#: src/Admin/SettingsPage.php:296
 msgid "Discard draft"
 msgstr ""
 
-#: src/Admin/PurgeController.php:165
+#: src/Admin/SettingsPage.php:210
+msgid "Discard the generated critical CSS draft? This cannot be undone."
+msgstr ""
+
+#: src/Admin/SettingsPage.php:287
+msgid "Draft critical CSS preview"
+msgstr ""
+
+#: src/Admin/PurgeController.php:166
 msgid "Draft discarded."
 msgstr ""
 
-#: src/Admin/PurgeController.php:142
+#: src/Admin/SettingsPage.php:278
+msgid "Draft exceeds the inline size cap."
+msgstr ""
+
+#: src/Admin/SettingsPage.php:212
+msgid "Draft exceeds the inline size cap. Apply it anyway?"
+msgstr ""
+
+#: src/Admin/PurgeController.php:143
 msgid "Draft exceeds the inline size cap. Confirm to apply it anyway."
 msgstr ""
 
-#: src/Admin/PurgeController.php:193
+#: src/Admin/PurgeController.php:194
 msgid "Draft ready: %1$d rules kept, %2$d dropped, %3$d bytes. Review it below, then Apply or Discard."
 msgstr ""
 
-#: views/optimization.php:95
+#: src/Admin/SettingsPage.php:249
 msgid "Draft waiting for review: %1$d rules kept, %2$d dropped, %3$d bytes, generated %4$s."
 msgstr ""
 
@@ -289,11 +309,11 @@ msgstr ""
 msgid "Enable page cache"
 msgstr ""
 
-#: views/optimization.php:124
+#: views/optimization.php:96
 msgid "Exclude CSS"
 msgstr ""
 
-#: views/optimization.php:125
+#: views/optimization.php:97
 msgid "Exclude JS"
 msgstr ""
 
@@ -325,7 +345,11 @@ msgstr ""
 msgid "Generate the object-cache.php drop-in. Recommend enabling only when a backend is available below."
 msgstr ""
 
-#: views/optimization.php:115
+#: src/Admin/SettingsPage.php:206
+msgid "Generating — this may take several seconds…"
+msgstr ""
+
+#: views/optimization.php:81
 msgid "Generation needs the PHP DOM extension (ext-dom), which is not available on this server. Paste the snippet manually above."
 msgstr ""
 
@@ -333,7 +357,7 @@ msgstr ""
 msgid "Heuristic, no browser needed: analyzes the homepage stylesheets and saves a draft for review below. Nothing is applied automatically. For more URLs use wp cosmic critical-css."
 msgstr ""
 
-#: views/optimization.php:127
+#: views/optimization.php:99
 msgid "Hosts to preconnect/dns-prefetch. One per line."
 msgstr ""
 
@@ -373,11 +397,11 @@ msgstr ""
 msgid "Key prefix override"
 msgstr ""
 
-#: views/optimization.php:121
+#: views/optimization.php:93
 msgid "Lazy-load iframes"
 msgstr ""
 
-#: views/optimization.php:120
+#: views/optimization.php:92
 msgid "Lazy-load images"
 msgstr ""
 
@@ -405,6 +429,10 @@ msgstr ""
 msgid "Minify HTML"
 msgstr ""
 
+#: src/Admin/SettingsPage.php:208
+msgid "Network error. Check your connection and try again."
+msgstr ""
+
 #: views/page-cache.php:22
 msgid "Never cache these. Plain paths (/cart), wildcards (/cart*) or delimited regex patterns (~^/checkout/.+~). One per line."
 msgstr ""
@@ -417,7 +445,7 @@ msgstr ""
 msgid "No debug log yet."
 msgstr ""
 
-#: src/Admin/PurgeController.php:135
+#: src/Admin/PurgeController.php:136
 msgid "No generated draft to apply."
 msgstr ""
 
@@ -429,7 +457,7 @@ msgstr ""
 msgid "No page could be analyzed — no draft was saved."
 msgstr ""
 
-#: src/Admin/PurgeController.php:180
+#: src/Admin/PurgeController.php:181
 msgid "No previous snippet to revert to."
 msgstr ""
 
@@ -473,11 +501,11 @@ msgstr ""
 msgid "Paths or extensions never rewritten, e.g. /uploads/ or .svg. One per line."
 msgstr ""
 
-#: views/optimization.php:124
+#: views/optimization.php:96
 msgid "Patterns skipped by all CSS processing. One per line."
 msgstr ""
 
-#: views/optimization.php:125
+#: views/optimization.php:97
 msgid "Patterns skipped by all JS processing. One per line."
 msgstr ""
 
@@ -515,6 +543,10 @@ msgstr ""
 
 #: views/page-cache.php:43
 msgid "Preload sitemap URL"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:285
+msgid "Preview draft CSS"
 msgstr ""
 
 #: views/tools.php:25
@@ -581,23 +613,31 @@ msgstr ""
 msgid "Remove a specific page from the cache. One URL per line."
 msgstr ""
 
-#: views/optimization.php:122
+#: views/optimization.php:94
 msgid "Remove emoji script"
 msgstr ""
 
-#: views/optimization.php:123
+#: views/optimization.php:95
 msgid "Remove query strings"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:207
+msgid "Request failed."
 msgstr ""
 
 #: views/page-cache.php:21
 msgid "Requests from these user agents are never cached and never served from cache. One regex or wildcard pattern per line."
 msgstr ""
 
-#: views/optimization.php:110
+#: src/Admin/SettingsPage.php:304
 msgid "Revert to previous snippet"
 msgstr ""
 
-#: views/optimization.php:126
+#: src/Admin/SettingsPage.php:211
+msgid "Revert to the previous critical CSS snippet? The current snippet will be replaced."
+msgstr ""
+
+#: views/optimization.php:98
 msgid "Script handles or patterns never deferred. One per line."
 msgstr ""
 
@@ -637,7 +677,7 @@ msgstr ""
 msgid "Snippet %1$s (%2$d bytes), recorded %3$s for %4$s."
 msgstr ""
 
-#: src/Admin/SettingsPage.php:144
+#: src/Admin/SettingsPage.php:147
 msgid "Some patterns in %1$s are not valid regular expressions and will never match: %2$s"
 msgstr ""
 
@@ -645,7 +685,7 @@ msgstr ""
 msgid "Store .br variants when brotli_compress() is available. Stronger compression than gzip, at a small CPU cost on save."
 msgstr ""
 
-#: views/optimization.php:123
+#: views/optimization.php:95
 msgid "Strip ?ver= from static asset URLs — may hurt fully-pre-rendered asset matching. Experimental."
 msgstr ""
 
@@ -653,7 +693,7 @@ msgstr ""
 msgid "Strip plain comments and collapse whitespace between tags to a single space. Off by default; never touches text-node or attribute whitespace."
 msgstr ""
 
-#: views/optimization.php:122
+#: views/optimization.php:94
 msgid "Strip the WordPress emoji script and style — a small loading win on desktop sites."
 msgstr ""
 
@@ -669,15 +709,15 @@ msgstr ""
 msgid "Stylesheets never loaded asynchronously (kept render-blocking). One per line."
 msgstr ""
 
-#: views/optimization.php:121
+#: views/optimization.php:93
 msgid "Swap iframes to a placeholder until they scroll into view. Experimental."
 msgstr ""
 
-#: views/optimization.php:120
+#: views/optimization.php:92
 msgid "Swap images to a placeholder until they scroll into view — smaller initial HTML, images load on demand. Experimental."
 msgstr ""
 
-#: src/Admin/SettingsPage.php:116
+#: src/Admin/SettingsPage.php:119
 msgid "The CDN URL must be a valid http(s) origin (for example https://cdn.example.com) without a path, query string or fragment. The previous value was kept."
 msgstr ""
 
@@ -689,7 +729,7 @@ msgstr ""
 msgid "The Redis server address. Use 127.0.0.1 for a local Redis. Only used when Backend is redis."
 msgstr ""
 
-#: src/Admin/SettingsPage.php:117
+#: src/Admin/SettingsPage.php:120
 msgid "The preload sitemap URL must be a valid absolute http(s) URL. The previous value was kept."
 msgstr ""
 
@@ -705,6 +745,10 @@ msgstr ""
 msgid "Warm the cache on a schedule so the first visitor never pays for a miss."
 msgstr ""
 
+#: src/Admin/SettingsPage.php:267
+msgid "Warnings:"
+msgstr ""
+
 #: views/page-cache.php:20
 msgid "Whitelisted query params"
 msgstr ""
@@ -715,6 +759,10 @@ msgstr ""
 
 #: views/page-cache.php:33
 msgid "X-Sendfile (Apache mod_xsendfile)"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:209
+msgid "You have unsaved changes in this form. Continue and reload? Unsaved changes will be lost."
 msgstr ""
 
 #: src/Admin/Notice.php:122
@@ -737,16 +785,16 @@ msgstr ""
 msgid "e.g. nocache, preview. These query params force a full cache bypass."
 msgstr ""
 
+#: src/Admin/SettingsPage.php:241
+msgid "just now"
+msgstr ""
+
 #: views/object-cache.php:54
 msgid "none"
 msgstr ""
 
 #: views/object-cache.php:26
 msgid "redis works locally or over TCP; apcu is a per-process in-memory cache best for single-server PHP-FPM."
-msgstr ""
-
-#: views/optimization.php:89
-msgid "unknown date"
 msgstr ""
 
 #: views/optimization.php:46
