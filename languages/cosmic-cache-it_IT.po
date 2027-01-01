@@ -247,11 +247,11 @@ msgstr "Escludi URL"
 
 #: views/page-cache.php
 msgid ""
-"Never cache these. Plain paths (/cart) or regex patterns (/checkout/.+). One "
-"per line."
+"Never cache these. Plain paths (/cart), wildcards (/cart*) or delimited "
+"regex patterns (~^/checkout/.+~). One per line."
 msgstr ""
-"Non mettere mai in cache. Percorsi semplici (/cart) o pattern regex (/"
-"checkout/.+). Uno per riga."
+"Non mettere mai in cache. Percorsi semplici (/cart), jolly (/cart*) o pattern "
+"regex delimitati (~^/checkout/.+~). Uno per riga."
 
 #: views/page-cache.php
 msgid "Exclude by cookie"

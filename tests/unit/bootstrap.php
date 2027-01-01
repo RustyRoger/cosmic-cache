@@ -216,6 +216,43 @@ if ( ! function_exists( 'current_user_can' ) ) {
 	}
 }
 
+if ( ! function_exists( 'add_settings_error' ) ) {
+	function add_settings_error( $setting, $code, $message, $type = 'error' ) {
+		$GLOBALS['cosmic_test_settings_errors'][] = array(
+			'setting' => (string) $setting,
+			'code'    => (string) $code,
+			'message' => (string) $message,
+			'type'    => (string) $type,
+		);
+	}
+}
+
+if ( ! function_exists( 'get_settings_errors' ) ) {
+	function get_settings_errors( $setting = '', $sanitize = false ) {
+		$errors = isset( $GLOBALS['cosmic_test_settings_errors'] ) ? (array) $GLOBALS['cosmic_test_settings_errors'] : array();
+		if ( '' === $setting ) {
+			return $errors;
+		}
+		return array_values(
+			array_filter(
+				$errors,
+				static function ( $error ) use ( $setting ) {
+					return isset( $error['setting'] ) && $setting === $error['setting'];
+				}
+			)
+		);
+	}
+}
+
+if ( ! function_exists( 'settings_errors' ) ) {
+	function settings_errors( $setting = '', $sanitize = false, $hide_on_update = false ) {
+		foreach ( get_settings_errors( $setting ) as $error ) {
+			echo '<div class="notice notice-' . esc_attr( (string) ( $error['type'] ?? 'error' ) ) . '"><p>'
+				. (string) ( $error['message'] ?? '' ) . '</p></div>';
+		}
+	}
+}
+
 if ( ! function_exists( 'load_plugin_textdomain' ) ) {
 	function load_plugin_textdomain( $domain, $deprecated = false, $plugin_rel_path = false ) {
 		return true;

@@ -237,21 +237,21 @@ final class Serve {
 			if ( '' !== $vary ) {
 				header( $vary );
 			}
-			header( self::cacheControl( $settings ) );
-
 			$mtime = (int) @filemtime( $path );
 			$size  = (int) @filesize( $path );
 			$etag  = sha1( $mtime . ':' . $size );
 
-			header( 'Last-Modified: ' . gmdate( 'D, d M Y H:i:s', $mtime ) . ' GMT' );
-			header( 'ETag: "' . $etag . '"' );
+			foreach ( self::cacheHeaders( $settings, $mtime, $size ) as $line ) {
+				header( $line );
+			}
+			$cache_headers = ! empty( $settings['cache_headers'] );
 			header( 'X-Cache: HIT' );
 
 			if ( ! empty( $settings['debug'] ) ) {
 				header( 'X-Cosmic-Cache: hit ' . $path );
 			}
 
-			if ( self::isNotModified( $mtime, $etag ) ) {
+			if ( $cache_headers && self::isNotModified( $mtime, $etag ) ) {
 				http_response_code( 304 );
 				self::logServeHit( $settings, $path, $t0 );
 				exit;
@@ -436,21 +436,31 @@ final class Serve {
 	}
 
 	/**
-	 * Cache-Control header per TTL (SPEC §7.4).
+	 * Browser/CDN caching header lines per TTL (SPEC §7.4). Empty when
+	 * `cache_headers` is disabled: no Cache-Control, ETag or Last-Modified is
+	 * emitted and conditional 304 responses are skipped (F-02).
 	 *
 	 * @param array<string,mixed> $settings
-	 * @return string
+	 * @param int                 $mtime
+	 * @param int                 $size
+	 * @return array<int,string>
 	 */
-	private static function cacheControl( array $settings ): string {
-		if ( ! empty( $settings['cache_headers'] ) ) {
-			$ttl = (int) $settings['ttl'];
-			if ( $ttl > 0 ) {
-				return 'Cache-Control: public, max-age=' . $ttl;
-			}
-			return 'Cache-Control: public, max-age=0, must-revalidate';
+	private static function cacheHeaders( array $settings, int $mtime, int $size ): array {
+		if ( empty( $settings['cache_headers'] ) ) {
+			return array();
 		}
 
-		return 'Cache-Control: no-cache';
+		$ttl = (int) ( $settings['ttl'] ?? 0 );
+		$cc  = $ttl > 0
+			? 'Cache-Control: public, max-age=' . $ttl
+			: 'Cache-Control: public, max-age=0, must-revalidate';
+		$etag = sha1( $mtime . ':' . $size );
+
+		return array(
+			$cc,
+			'Last-Modified: ' . gmdate( 'D, d M Y H:i:s', $mtime ) . ' GMT',
+			'ETag: "' . $etag . '"',
+		);
 	}
 
 	/**

@@ -278,6 +278,199 @@ final class Config {
 	}
 
 	/**
+	 * Convert an incoming form/API value to a boolean explicitly.
+	 *
+	 * PHP's (bool) cast treats the string "false" (and "0" is the only
+	 * falsy non-empty string case) as true, which silently enabled checkboxes
+	 * posted as text. Accept the usual WordPress-style truthy/falsy tokens.
+	 *
+	 * @param mixed $value
+	 * @return bool
+	 */
+	public static function toBool( $value ): bool {
+		if ( is_bool( $value ) ) {
+			return $value;
+		}
+		if ( is_int( $value ) || is_float( $value ) ) {
+			return 1.0 === (float) $value;
+		}
+		if ( ! is_string( $value ) ) {
+			return false;
+		}
+		$normalized = strtolower( trim( $value ) );
+		return in_array( $normalized, array( '1', 'true', 'on', 'yes' ), true );
+	}
+
+	/**
+	 * Normalize a CDN URL to its origin (scheme + host + optional port), or
+	 * return an empty string when it is not a valid http(s) origin.
+	 *
+	 * Accepted forms: https://cdn.example.com, http://cdn.example.com:8080,
+	 * //cdn.example.com (scheme-relative) and a bare host (normalized to
+	 * https://). Paths, queries, fragments, credentials and malformed hosts
+	 * are rejected rather than concatenated into broken asset URLs.
+	 *
+	 * @param string $url
+	 * @return string
+	 */
+	public static function sanitizeCdnUrl( string $url ): string {
+		$url = trim( $url );
+		if ( '' === $url ) {
+			return '';
+		}
+		if ( preg_match( '/[\s\x00-\x1f\x7f]/', $url ) ) {
+			return '';
+		}
+
+		$scheme = 'https';
+		$rest   = $url;
+		if ( 0 === strpos( $url, '//' ) ) {
+			$scheme = '//';
+			$rest   = substr( $url, 2 );
+		} elseif ( preg_match( '#^(https?)://#i', $url, $m ) ) {
+			$scheme = strtolower( $m[1] );
+			$rest   = substr( $url, strlen( $m[0] ) );
+		} elseif ( false !== strpos( $url, '://' ) ) {
+			return '';
+		}
+
+		// Allow a single trailing slash on the origin; any other slash is a path.
+		if ( '/' === substr( $rest, -1 ) ) {
+			$rest = substr( $rest, 0, -1 );
+		}
+		if ( '' === $rest || false !== strpbrk( $rest, '/?#@' ) ) {
+			return '';
+		}
+
+		$authority = self::parseAuthority( $rest );
+		if ( null === $authority ) {
+			return '';
+		}
+
+		$prefix = '//' === $scheme ? '//' : $scheme . '://';
+		return $prefix . $authority;
+	}
+
+	/**
+	 * Validate the authority (host[:port]) part of an origin or URL.
+	 *
+	 * @param string $authority
+	 * @return string|null Normalized authority or null when malformed.
+	 */
+	private static function parseAuthority( string $authority ): ?string {
+		if ( '' === $authority || false !== strpbrk( $authority, '/?#@' ) ) {
+			return null;
+		}
+
+		$host = '';
+		$port = '';
+		if ( '[' === $authority[0] ) {
+			if ( ! preg_match( '/^\[([0-9A-Fa-f:.]+)\](?::(\d{1,5}))?$/', $authority, $m ) ) {
+				return null;
+			}
+			$host = '[' . strtolower( $m[1] ) . ']';
+			$port = isset( $m[2] ) ? (string) $m[2] : '';
+		} else {
+			if ( ! preg_match( '/^([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)(?::(\d{1,5}))?$/', $authority, $m ) ) {
+				return null;
+			}
+			$host = strtolower( $m[1] );
+			$port = isset( $m[2] ) ? (string) $m[2] : '';
+		}
+
+		if ( '' !== $port && ( (int) $port < 1 || (int) $port > 65535 ) ) {
+			return null;
+		}
+
+		return $host . ( '' !== $port ? ':' . $port : '' );
+	}
+
+	/**
+	 * Validate the optional preload sitemap URL. Only absolute http(s) URLs
+	 * with a valid host are accepted; anything else is cleared.
+	 *
+	 * @param string $url
+	 * @return string
+	 */
+	public static function sanitizeSitemapUrl( string $url ): string {
+		$url = trim( $url );
+		if ( '' === $url ) {
+			return '';
+		}
+		if ( preg_match( '/[\s\x00-\x1f\x7f]/', $url ) ) {
+			return '';
+		}
+		if ( ! preg_match( '#^(https?)://#i', $url ) ) {
+			return '';
+		}
+		$parts = parse_url( $url );
+		if ( ! is_array( $parts ) || empty( $parts['scheme'] ) || empty( $parts['host'] ) ) {
+			return '';
+		}
+		if ( isset( $parts['user'] ) || isset( $parts['pass'] ) ) {
+			return '';
+		}
+		$scheme = strtolower( (string) $parts['scheme'] );
+		if ( ! in_array( $scheme, array( 'http', 'https' ), true ) ) {
+			return '';
+		}
+		$authority = (string) $parts['host'] . ( isset( $parts['port'] ) ? ':' . (int) $parts['port'] : '' );
+		$normalized_authority = self::parseAuthority( $authority );
+		if ( null === $normalized_authority ) {
+			return '';
+		}
+		return $url;
+	}
+
+	/**
+	 * Whether a list pattern is syntactically valid. Wildcard patterns are
+	 * always valid; delimited regexes must compile in PCRE. Invalid legacy
+	 * patterns are kept fail-open at runtime but reported to the operator.
+	 *
+	 * @param string $pattern
+	 * @return bool
+	 */
+	public static function isValidPattern( string $pattern ): bool {
+		$pattern = trim( $pattern );
+		if ( '' === $pattern || ! \CosmicCache\Cache\Bypass::isRegex( $pattern ) ) {
+			return true;
+		}
+		return false !== @preg_match( $pattern, '' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+	}
+
+	/**
+	 * Invalid regex patterns grouped by settings key (empty when all valid).
+	 *
+	 * @param array<string,mixed> $settings
+	 * @return array<string,array<int,string>>
+	 */
+	public static function invalidPatterns( array $settings ): array {
+		$keys = array(
+			'exclude_urls',
+			'bypass_user_agents',
+			'critical_css_exclude',
+			'exclude_css',
+			'exclude_js',
+			'defer_exclude',
+			'cdn_exclude',
+		);
+		$invalid = array();
+		foreach ( $keys as $key ) {
+			$patterns = isset( $settings[ $key ] ) && is_array( $settings[ $key ] ) ? $settings[ $key ] : array();
+			foreach ( $patterns as $pattern ) {
+				if ( ! is_scalar( $pattern ) ) {
+					continue;
+				}
+				$value = trim( (string) $pattern );
+				if ( '' !== $value && ! self::isValidPattern( $value ) ) {
+					$invalid[ $key ][] = $value;
+				}
+			}
+		}
+		return $invalid;
+	}
+
+	/**
 	 * Sanitize an incoming settings array against the schema.
 	 *
 	 * @param array<string,mixed> $settings
@@ -296,7 +489,7 @@ final class Config {
 			$value = $settings[ $key ];
 
 			if ( is_bool( $default ) ) {
-				$clean[ $key ] = (bool) $value;
+				$clean[ $key ] = self::toBool( $value );
 			} elseif ( is_int( $default ) ) {
 				$clean[ $key ] = (int) $value;
 			} elseif ( is_float( $default ) ) {
@@ -320,6 +513,12 @@ final class Config {
 		// Bounded numeric fields.
 		$clean['ttl']              = max( 0, $clean['ttl'] );
 		$clean['preload_interval'] = max( 60, (int) $clean['preload_interval'] );
+
+		// URL fields: normalize the CDN origin and reject sitemap URLs that
+		// are not absolute http(s) URLs. Invalid values are cleared so the
+		// runtime never rewrites to a malformed origin or crawls a bad URL.
+		$clean['cdn_url']          = self::sanitizeCdnUrl( (string) $clean['cdn_url'] );
+		$clean['preload_sitemap']  = self::sanitizeSitemapUrl( (string) $clean['preload_sitemap'] );
 
 		// serve_method: only known strategies; anything else fails open to php.
 		$methods = array( 'php', 'x-sendfile', 'x-accel-redirect' );

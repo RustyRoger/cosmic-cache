@@ -108,6 +108,16 @@ cosmic-cache/
 - Compiled runtime config: `cache/cosmic/config.php` returning a plain array — this is what the drop-in reads (no DB, no WP bootstrap).
 - Settings are versioned; the config file is regenerated on save and on plugin upgrade.
 - Constants (Section 6.3) take precedence over stored settings and always win.
+- Admin saves compile the candidate config before persisting the option. If
+  writing `config.php` fails, the previous option value is kept and an error
+  settings notice explains why, so option and runtime config never diverge.
+- Sanitization parses booleans from explicit tokens (`true/1/on/yes` are true;
+  `false/0/off/no/''` and unknown values are false). `cdn_url` is normalized to
+  an origin (scheme + host + optional port; no path/query/fragment) and both
+  `cdn_url`/`preload_sitemap` invalid values are rejected with a settings
+  error while keeping the previous stored value. Malformed regex patterns are
+  kept fail-open (never match) and reported as a warning on save.
+- `cache_headers` is delivery-only: toggling it does not purge stored HTML.
 
 ### 6.2 Settings schema (defaults)
 
@@ -131,9 +141,9 @@ cosmic-cache/
     ],
     'gzip'                   => true,
     'brotli'                 => true,    // create .br when brotli_compress() exists; serve any existing .br
-    'cache_headers'          => true,    // emit Cache-Control/ETag/Last-Modified
+    'cache_headers'          => true,    // emit Cache-Control/ETag/Last-Modified + 304
     'preload_enabled'        => false,
-    'preload_sitemap'        => '',      // sitemap URL to crawl
+    'preload_sitemap'        => '',      // absolute http(s) sitemap URL to crawl
     'preload_interval'       => 86400,
     'purge_on_post'          => true,    // purge URLs on post save/trash
     'purge_on_comment'       => true,
@@ -155,7 +165,7 @@ cosmic-cache/
     'remove_query_strings'   => false,   // experimental
 
     // CDN
-    'cdn_url'                => '',      // rewrite target host
+    'cdn_url'                => '',      // origin only (http(s) or //host), no path/query
     'cdn_exclude'            => [],      // dirs/extensions excluded from rewrite
 
     // Object cache
@@ -248,11 +258,12 @@ The drop-in written to `wp-content/advanced-cache.php` is **self-contained**: `S
    - `Content-Type: text/html; charset=UTF-8`
    - `Content-Encoding` (when compressed)
    - `Vary: Accept-Encoding` only when gzip or brotli is enabled (omitted when both are off) (+ `Vary: Cookie, User-Agent` when variants active)
-   - `Cache-Control`: `public, max-age=<ttl>` when `ttl > 0`; when `ttl = 0` (purge-only mode) emit `public, max-age=0, must-revalidate` and rely on ETag/304.
-   - `Last-Modified`
-   - `ETag` (sha1 of mtime+size)
+   - When `cache_headers` is enabled:
+     - `Cache-Control`: `public, max-age=<ttl>` when `ttl > 0`; when `ttl = 0` (purge-only mode) emit `public, max-age=0, must-revalidate` and rely on ETag/304.
+     - `Last-Modified`
+     - `ETag` (sha1 of mtime+size)
    - `X-Cache: HIT`
-5. Honor RFC 9110 conditionals → reply `304` with no body: `If-None-Match` (weak/list/`*` comparison, precedence over date checks) then `If-Modified-Since` (inclusive `>=`). Expired entries remove all `.vary-*` siblings; an empty `Vary` header is never emitted.
+5. When `cache_headers` is enabled, honor RFC 9110 conditionals → reply `304` with no body: `If-None-Match` (weak/list/`*` comparison, precedence over date checks) then `If-Modified-Since` (inclusive `>=`). With `cache_headers` disabled, no `Cache-Control`/`Last-Modified`/`ETag` headers are sent and conditional requests always receive a full `200`. Expired entries remove all `.vary-*` siblings; an empty `Vary` header is never emitted.
 6. For `HEAD` requests, emit headers only (no body). Otherwise `readfile()` then `exit()`.
 
 ### 7.5 Storage (`Storage/Disk.php`)
@@ -391,7 +402,7 @@ Each stage is an isolated filter (`cosmic_cache_html_stage_*`) and is skipped wh
 - With `cdn_url` set, rewrite local asset URLs to the CDN host in stored HTML. **Experimental** — validate the rewritten page after enabling.
 - Only **asset** links are rewritten: `<script src>`, `<img src>`, and `<link>` tags whose `rel` is stylesheet/icon/preload/prefetch/dns-prefetch/preconnect. Page-level `<link>` tags (canonical, next/prev, `alternate`/RSS, `wp-json`) and inline/JSON-LD script content are never rewritten.
 - Skip rules: `cdn_exclude` (paths/extensions), data URIs, `application/ld+json` blocks.
-- Supports absolute, scheme-relative, and `//` CDN URLs; a scheme-relative CDN URL keeps the local asset/page scheme (never emits a duplicated scheme).
+- Supports absolute, scheme-relative, and `//` CDN URLs; a scheme-relative CDN URL keeps the local asset/page scheme (never emits a duplicated scheme). `cdn_url` must be a valid origin (scheme + host + optional port) without path, query or fragment; malformed values are rejected at sanitization and ignored by the rewrite stage (fail-open).
 - Only exact attribute values are replaced (`alt` or other attributes sharing the same URL are untouched), and `srcset` data URIs are preserved.
 - Per-asset opt-out via `cosmic_cache_cdn_rewrite` filter.
 
@@ -402,7 +413,7 @@ Each stage is an isolated filter (`cosmic_cache_html_stage_*`) and is skipped wh
 - The admin UI is localized via `load_plugin_textdomain` (textdomain `cosmic-cache`); all strings pass through the relevant `__()`/`_e()` functions.
 - **SettingsPage**: tabs — *Page Cache*, *Optimization*, *CDN*, *Object Cache*, *Tools*.
   - Options API (`register_setting`) with sanitize callbacks; sections per tab.
-  - Every save regenerates `config.php`; changing any key in `SettingsPage::html_purge_keys()` (page-cache keys plus the whole optimization pipeline and the CDN rewrite) triggers a cache purge.
+  - Every save regenerates `config.php`; changing any key in `SettingsPage::html_purge_keys()` (page-cache keys plus the whole optimization pipeline and the CDN rewrite) triggers a cache purge. Delivery-only `cache_headers` is not a purge key.
   - Tools tab: Purge Cache, Purge URL(s) textarea, Preload Now, Debug log viewer (shown when debug logging is active — the `debug` setting or `COSMIC_CACHE_DEBUG`).
 - **Admin bar**: when `show_admin_bar_button` is enabled, a "Clear cache" button (nonce-guarded, `manage_options`) appears in the toolbar on the front end for quick purges.
 - **PurgeController**: authenticated AJAX actions `cosmic_purge_all`, `cosmic_purge_urls`, `cosmic_preload`; nonce `cosmic_cache_admin`; capability `manage_options`.

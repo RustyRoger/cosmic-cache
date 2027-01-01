@@ -35,6 +35,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Admin settings and configuration consistency** (F-01, F-02, F-03, F-04,
+  F-09, F-10): admin saves compile the candidate runtime config before
+  persisting and keep the previous option with an error notice when
+  `config.php` cannot be written; settings feedback is rendered via the
+  Settings API; `cache_headers=false` now disables `Cache-Control`,
+  `Last-Modified`, `ETag` and `304` responses and no longer purges HTML when
+  toggled; `cdn_url` is normalized to a validated origin and invalid CDN/
+  sitemap URLs are rejected with an error while keeping the previous value;
+  boolean fields accept explicit truthy/falsy tokens instead of PHP's
+  string-to-bool cast; malformed regex patterns are reported with a warning
+  while remaining fail-open at runtime.
 - **Page cache serving and HTTP semantics** (PC-13, PC-25, PC-26, PC-27):
   `deflate` is no longer treated as a gzip alias, q-values and encoding aliases
   are negotiated correctly, `expire_variants()` removes all `.vary-*` siblings,

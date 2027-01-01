@@ -269,16 +269,22 @@ final class Plugin {
 	 * load/compile time, so future plugin default changes are not masked by a
 	 * stored full defaults snapshot.
 	 *
+	 * Before allowing a changed value through, compile the candidate runtime
+	 * config. If that fails (unwritable cache root, symlinked cache root),
+	 * keep the previous stored value so the option never diverges from
+	 * `config.php`; the admin save flow surfaces the error via settings errors
+	 * instead of claiming "Settings saved" (F-01).
+	 *
 	 * List defaults are extended by the stored overlay (Config::merge()).
 	 *
 	 * @param mixed $value     New full sanitized settings.
 	 * @param mixed $old_value Previous stored value.
 	 * @param mixed $option    Option name.
-	 * @return array<string,mixed>
+	 * @return mixed Stripped overrides on success, previous value on failure.
 	 */
-	public function strip_default_settings( $value, $old_value = array(), $option = '' ): array {
+	public function strip_default_settings( $value, $old_value = array(), $option = '' ) {
 		if ( ! is_array( $value ) ) {
-			return is_array( $old_value ) ? $old_value : array();
+			return $old_value;
 		}
 
 		$defaults = Config::defaults();
@@ -297,6 +303,27 @@ final class Plugin {
 				$stored[ $key ] = $current;
 			}
 		}
+
+		if ( $stored === $old_value ) {
+			return $stored;
+		}
+
+		$candidate = array_merge( Config::loadWithoutIntegrations(), $value );
+		if ( ! Config::compile( $candidate ) ) {
+			if ( function_exists( 'add_settings_error' ) ) {
+				add_settings_error(
+					Config::OPTION_KEY,
+					'cosmic_cache_config_write_failed',
+					__( 'Cosmic Cache could not write its runtime config file, so the settings were not saved. Check the cache directory permissions and try again.', 'cosmic-cache' ),
+					'error'
+				);
+			}
+			if ( function_exists( 'set_transient' ) ) {
+				set_transient( 'cosmic_cache_notice', 'config_write_failed', 300 );
+			}
+			return $old_value;
+		}
+
 		return $stored;
 	}
 

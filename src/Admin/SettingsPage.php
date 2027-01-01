@@ -71,7 +71,7 @@ final class SettingsPage {
 		return array(
 			'enabled', 'ttl', 'cache_mobile', 'cache_logged_in', 'cache_cookies',
 			'cache_whitelist_query', 'bypass_query', 'exclude_urls', 'exclude_cookies',
-			'gzip', 'brotli', 'cache_headers',
+			'gzip', 'brotli',
 			'minify_html',
 			'combine_css', 'combine_js',
 			'defer_js', 'defer_exclude',
@@ -107,8 +107,65 @@ final class SettingsPage {
 	public function sanitize( $input ): array {
 		$incoming = is_array( $input ) ? $input : array();
 		$stored   = function_exists( 'get_option' ) ? (array) get_option( Config::OPTION_KEY, array() ) : array();
+		$clean    = Config::sanitize( array_merge( $stored, $incoming ) );
 
-		return Config::sanitize( array_merge( $stored, $incoming ) );
+		// Reject malformed URL fields with an explicit settings error while
+		// preserving the previously stored valid value instead of silently
+		// clearing it.
+		$url_fields = array(
+			'cdn_url'         => array( 'sanitizeCdnUrl', __( 'The CDN URL must be a valid http(s) origin (for example https://cdn.example.com) without a path, query string or fragment. The previous value was kept.', 'cosmic-cache' ) ),
+			'preload_sitemap' => array( 'sanitizeSitemapUrl', __( 'The preload sitemap URL must be a valid absolute http(s) URL. The previous value was kept.', 'cosmic-cache' ) ),
+		);
+		foreach ( $url_fields as $key => $config ) {
+			if ( ! array_key_exists( $key, $incoming ) || ! is_scalar( $incoming[ $key ] ) ) {
+				continue;
+			}
+			$raw = trim( (string) $incoming[ $key ] );
+			if ( '' === $raw || '' !== Config::{$config[0]}( $raw ) ) {
+				continue;
+			}
+			$previous = isset( $stored[ $key ] ) && is_scalar( $stored[ $key ] ) ? (string) $stored[ $key ] : '';
+			$clean[ $key ] = '' === $previous ? '' : Config::{$config[0]}( $previous );
+			$this->add_error( 'cosmic_cache_invalid_' . $key, $config[1], 'error' );
+		}
+
+		// Invalid regex patterns are kept fail-open (never match) but reported
+		// so the operator can fix them.
+		$pattern_subset = array_intersect_key( $incoming, array_flip( array(
+			'exclude_urls', 'bypass_user_agents', 'critical_css_exclude',
+			'exclude_css', 'exclude_js', 'defer_exclude', 'cdn_exclude',
+		) ) );
+		$invalid_patterns = $pattern_subset ? Config::invalidPatterns( Config::sanitize( $pattern_subset ) ) : array();
+		foreach ( $invalid_patterns as $key => $patterns ) {
+			$this->add_error(
+				'cosmic_cache_invalid_pattern_' . $key,
+				sprintf(
+					/* translators: 1: settings field key, 2: comma-separated invalid patterns. */
+					__( 'Some patterns in %1$s are not valid regular expressions and will never match: %2$s', 'cosmic-cache' ),
+					$key,
+					implode( ', ', array_map( static function ( $pattern ) {
+						return '<code>' . esc_html( $pattern ) . '</code>';
+					}, $patterns ) )
+				),
+				'warning'
+			);
+		}
+
+		return $clean;
+	}
+
+	/**
+	 * Register a settings error when the Settings API is available.
+	 *
+	 * @param string $code
+	 * @param string $message
+	 * @param string $type
+	 * @return void
+	 */
+	private function add_error( string $code, string $message, string $type ): void {
+		if ( function_exists( 'add_settings_error' ) ) {
+			add_settings_error( Config::OPTION_KEY, $code, $message, $type );
+		}
 	}
 
 	/**
@@ -162,6 +219,10 @@ final class SettingsPage {
 
 		echo '<div class="wrap cosmic-cache-wrap">';
 		echo '<h1>' . esc_html__( 'Cosmic Cache', 'cosmic-cache' ) . '</h1>';
+
+		if ( function_exists( 'settings_errors' ) ) {
+			settings_errors();
+		}
 
 		echo '<h2 class="nav-tab-wrapper">';
 		foreach ( $this->tabs as $key => $label ) {

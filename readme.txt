@@ -109,6 +109,11 @@ from a persistent queue on the next tick.
 == Changelog ==
 
 = 1.2.0 =
+* Admin settings consistency: saves keep option and compiled config coherent
+  (compile-first with error feedback), `cache_headers=false` disables all
+  browser/CDN caching headers and 304 responses without purging HTML, CDN and
+  sitemap URLs are validated, boolean fields parse explicit tokens, and
+  malformed regex patterns are reported fail-open.
 * Security and lifecycle hardening across settings, WP_CACHE, drop-in ownership,
   symlink/cache-root containment, preloader SSRF, Critical CSS fetching, and
   Redis credentials/TLS (kept in wp-config.php, never in settings).

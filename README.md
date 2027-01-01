@@ -93,8 +93,10 @@ plus precompressed `.gz` / `.br` siblings.
   honored only when `REMOTE_ADDR` matches `COSMIC_CACHE_TRUSTED_PROXIES`
   (comma-separated IPs/CIDRs in `wp-config.php`); the last chain value (closest
   trusted proxy) wins (`https` / `on` → https, else http).
-- Headers on a hit: `X-Cache: HIT`, optional `X-Cosmic-Cache`, and
-  `304 Not Modified` for conditional requests.
+- Headers on a hit: `X-Cache: HIT`, optional `X-Cosmic-Cache`, and — when
+  `cache_headers` is enabled — `Cache-Control`, `Last-Modified`, `ETag` and
+  `304 Not Modified` for conditional requests. Disabling `cache_headers`
+  omits all browser/CDN caching headers and conditional responses.
 - With debug logging on, a serve hit is logged with the request time
   (`[cosmic-cache:serve] hit <file> in <N.NNN> ms`).
 
@@ -160,6 +162,15 @@ CDN: `cdn_url`, `cdn_exclude`. Object cache: `object_cache_enabled`,
 `object_cache_backend`, `object_cache_host`, `object_cache_port`,
 `object_cache_database`, `object_cache_timeout`, `object_cache_prefix`.
 Debug: `debug`.
+
+`cdn_url` accepts only an origin (`https://cdn.example.com`,
+`//cdn.example.com` or a bare host); paths, queries, fragments and malformed
+hosts are rejected in the admin with an error and keep the previous value.
+`preload_sitemap` must be an absolute `http(s)` URL. Boolean settings accept
+explicit tokens (`true/1/on/yes` vs `false/0/off/no/empty`), and malformed
+regex patterns are saved fail-open with a warning. Admin saves compile the
+runtime config before persisting; if `config.php` cannot be written the
+previous option is kept and an error is shown.
 
 Redis credentials and transport security are never stored in the plugin
 settings or baked into the drop-in: define `COSMIC_CACHE_REDIS_USERNAME`

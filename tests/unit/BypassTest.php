@@ -125,6 +125,13 @@ class BypassTest extends TestCase {
 		$this->assertFalse( Bypass::matches( 'wordpress_logged_in_*', 'comment_author_123' ) );
 	}
 
+	public function test_invalid_regex_patterns_fail_open_without_matching(): void {
+		$this->assertFalse( Bypass::matches( '/(bad/', '/anything' ) );
+
+		$settings = $this->settings( array( 'exclude_urls' => array( '/(bad/' ) ) );
+		$this->assertFalse( Bypass::shouldBypassHotPath( $settings, $this->env() ) );
+	}
+
 	public function test_whitelisted_query_with_array_value_bypasses(): void {
 		$this->assertTrue(
 			Bypass::shouldBypassHotPath(

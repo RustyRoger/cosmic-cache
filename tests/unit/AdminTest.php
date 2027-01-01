@@ -63,18 +63,48 @@ class AdminTest extends TestCase {
 
 		$page = new SettingsPage();
 		$out  = $page->sanitize( array(
-			'enabled'  => '1',
-			'ttl'      => '3600',
-			'gzip'     => '1',
-			'mobile'   => '0',
-			'loggedin' => '0',
+			'enabled'        => '1',
+			'ttl'            => '3600',
+			'gzip'           => '1',
+			'cache_mobile'   => '0',
+			'cache_logged_in' => '0',
 		) );
 
 		$this->assertTrue( $out['lazyload'] );
 		$this->assertTrue( $out['combine_css'] );
 		$this->assertTrue( $out['defer_js'] );
 		$this->assertTrue( $out['enabled'] );
+		$this->assertFalse( $out['cache_mobile'] );
+		$this->assertFalse( $out['cache_logged_in'] );
 		$this->assertSame( 3600, $out['ttl'] );
+	}
+
+	public function test_sanitize_reports_invalid_urls_and_patterns_and_keeps_previous_url(): void {
+		$GLOBALS['cosmic_test_settings_errors'] = array();
+		$GLOBALS['cosmic_test_options']         = array(
+			Config::OPTION_KEY => array(
+				'cdn_url'         => 'https://cdn.example.com',
+				'preload_sitemap' => 'https://example.com/sitemap.xml',
+			),
+		);
+
+		$page = new SettingsPage();
+		$out  = $page->sanitize(
+			array(
+				'cdn_url'         => 'https://cdn.example.com/assets',
+				'preload_sitemap' => 'not a url',
+				'exclude_urls'    => '/^\/cart[$/',
+			)
+		);
+
+		$this->assertSame( 'https://cdn.example.com', $out['cdn_url'] );
+		$this->assertSame( 'https://example.com/sitemap.xml', $out['preload_sitemap'] );
+
+		$errors = get_settings_errors();
+		$codes  = array_column( $errors, 'code' );
+		$this->assertContains( 'cosmic_cache_invalid_cdn_url', $codes );
+		$this->assertContains( 'cosmic_cache_invalid_preload_sitemap', $codes );
+		$this->assertContains( 'cosmic_cache_invalid_pattern_exclude_urls', $codes );
 	}
 
 	public function test_sanitize_does_not_persist_integration_rules(): void {
@@ -118,7 +148,7 @@ class AdminTest extends TestCase {
 		$keys = SettingsPage::html_purge_keys();
 
 		// Page-cache keys that alter stored bytes.
-		foreach ( array( 'enabled', 'ttl', 'gzip', 'brotli', 'cache_headers' ) as $key ) {
+		foreach ( array( 'enabled', 'ttl', 'gzip', 'brotli' ) as $key ) {
 			$this->assertContains( $key, $keys );
 		}
 
@@ -139,7 +169,7 @@ class AdminTest extends TestCase {
 		// Delivery-only, scheduling, display, debug and object-cache keys must
 		// NOT nuke the page cache.
 		foreach ( array(
-			'serve_method',
+			'serve_method', 'cache_headers',
 			'preload_enabled', 'preload_sitemap', 'preload_interval',
 			'show_admin_bar_button', 'debug',
 			'object_cache_enabled', 'object_cache_backend', 'object_cache_host',

@@ -155,6 +155,48 @@ namespace CosmicCache\Tests { // phpcs:ignore
 		/**
 		 * @runInSeparateProcess
 		 */
+		public function test_option_update_keeps_old_value_and_reports_error_when_compile_fails(): void {
+			$base    = sys_get_temp_dir() . '/cosmic-life-' . bin2hex( random_bytes( 4 ) );
+			$blocked = $base . '/cache';
+			mkdir( $base, 0755, true );
+			file_put_contents( $blocked, 'not a directory' );
+			define( 'COSMIC_CACHE_DIR', $blocked );
+
+			$old = array( 'enabled' => false, 'ttl' => 100 );
+			try {
+				$GLOBALS['cosmic_test_options']         = array(
+					Config::OPTION_KEY             => $old,
+					'cosmic_cache_schema_version'  => Config::SCHEMA_VERSION,
+					'cosmic_cache_plugin_version'  => Config::version(),
+				);
+				$GLOBALS['cosmic_test_transients']      = array();
+				$GLOBALS['cosmic_test_settings_errors'] = array();
+				$GLOBALS['cosmic_test_is_admin']        = false;
+				GLOBALS_actions_clear();
+				GLOBALS_filters_clear();
+				Plugin::instance()->boot();
+
+				$candidate = Config::sanitize( array( 'enabled' => true, 'ttl' => 900 ) );
+				$updated   = update_option( Config::OPTION_KEY, $candidate, true );
+
+				$this->assertFalse( $updated );
+				$this->assertSame( $old, $GLOBALS['cosmic_test_options'][ Config::OPTION_KEY ] );
+				$this->assertSame( 'not a directory', file_get_contents( $blocked ) );
+
+				$errors = get_settings_errors( Config::OPTION_KEY );
+				$this->assertSame( 'cosmic_cache_config_write_failed', $errors[0]['code'] ?? '' );
+				$this->assertSame( 'error', $errors[0]['type'] ?? '' );
+				$this->assertSame( 'config_write_failed', get_transient( 'cosmic_cache_notice' ) );
+			} finally {
+				GLOBALS_filters_clear();
+				@unlink( $blocked );
+				@rmdir( $base );
+			}
+		}
+
+		/**
+		 * @runInSeparateProcess
+		 */
 		public function test_settings_overlay_stores_only_non_default_values(): void {
 			list( $base, $dir ) = $this->bootFresh();
 

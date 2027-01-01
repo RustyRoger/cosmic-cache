@@ -335,18 +335,14 @@ final class Cdn {
 	}
 
 	/**
-	 * Normalize the CDN URL to an origin (scheme-relative stays //host).
+	 * Normalize the CDN URL to a valid origin (scheme-relative stays //host).
+	 * Paths, queries, fragments and malformed hosts are rejected so stale or
+	 * unsanitized settings can never produce broken asset URLs.
 	 *
 	 * @param string $cdn
 	 * @return string
 	 */
 	private function cdn_host( string $cdn ): string {
-		if ( 0 === strpos( $cdn, '//' ) ) {
-			return '//' . ltrim( substr( $cdn, 2 ), '/' );
-		}
-		if ( ! preg_match( '#^https?://#i', $cdn ) ) {
-			$cdn = 'https://' . ltrim( $cdn, '/' );
-		}
-		return rtrim( $cdn, '/' );
+		return \CosmicCache\Config::sanitizeCdnUrl( $cdn );
 	}
 }

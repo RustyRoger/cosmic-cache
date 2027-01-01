@@ -174,6 +174,22 @@ class CdnTest extends TestCase {
 		$this->assertStringNotContainsString( 'base64, ', $out );
 	}
 
+	public function test_invalid_cdn_urls_are_ignored_instead_of_rewriting(): void {
+		$html = '<img src="https://example.com/a.jpg">';
+
+		foreach ( array(
+			'https://cdn.example.com/path',
+			'https://cdn.example.com?x=1',
+			'https://cdn.example.com#frag',
+			'ftp://cdn.example.com',
+			'https://cdn.example.com:99999',
+			'https://bad host.example.com',
+		) as $cdn_url ) {
+			$out = ( new Cdn() )->process( $html, $this->settings( array( 'cdn_url' => $cdn_url ) ) );
+			$this->assertSame( $html, $out, "Invalid cdn_url '{$cdn_url}' must not rewrite assets." );
+		}
+	}
+
 	public function test_scheme_relative_cdn_keeps_original_scheme(): void {
 		$html = '<img src="https://example.com/a.jpg"><img src="/b.jpg">';
 		$out  = ( new Cdn() )->process( $html, $this->settings( array( 'cdn_url' => '//cdn.example.com' ) ) );

@@ -105,6 +105,59 @@ class ConfigTest extends TestCase {
 		$this->assertSame( 60, $clean['preload_interval'] );
 	}
 
+	public function test_sanitize_booleans_accepts_explicit_tokens_only(): void {
+		foreach ( array( true, 1, '1', 'true', 'TRUE', ' on ', 'yes' ) as $truthy ) {
+			$clean = Config::sanitize( array( 'enabled' => $truthy ) );
+			$this->assertTrue( $clean['enabled'], 'Expected truthy for ' . var_export( $truthy, true ) );
+		}
+		foreach ( array( false, 0, '0', 'false', 'FALSE', 'off', 'no', '', 'maybe' ) as $falsy ) {
+			$clean = Config::sanitize( array( 'enabled' => $falsy ) );
+			$this->assertFalse( $clean['enabled'], 'Expected falsy for ' . var_export( $falsy, true ) );
+		}
+	}
+
+	public function test_sanitize_cdn_url_normalizes_origin_or_rejects_invalid(): void {
+		$this->assertSame( 'https://cdn.example.com', Config::sanitizeCdnUrl( ' https://Cdn.Example.com/ ' ) );
+		$this->assertSame( 'http://cdn.example.com:8080', Config::sanitizeCdnUrl( 'http://cdn.example.com:8080' ) );
+		$this->assertSame( '//cdn.example.com', Config::sanitizeCdnUrl( '//cdn.example.com' ) );
+		$this->assertSame( 'https://cdn.example.com', Config::sanitizeCdnUrl( 'cdn.example.com' ) );
+		$this->assertSame( '', Config::sanitizeCdnUrl( 'https://cdn.example.com/path' ) );
+		$this->assertSame( '', Config::sanitizeCdnUrl( 'https://cdn.example.com/?a=1' ) );
+		$this->assertSame( '', Config::sanitizeCdnUrl( 'https://cdn.example.com/#frag' ) );
+		$this->assertSame( '', Config::sanitizeCdnUrl( 'https://user@cdn.example.com' ) );
+		$this->assertSame( '', Config::sanitizeCdnUrl( 'ftp://cdn.example.com' ) );
+		$this->assertSame( '', Config::sanitizeCdnUrl( 'https://cdn.example.com:99999' ) );
+		$this->assertSame( '', Config::sanitizeCdnUrl( 'https://bad host.example.com' ) );
+
+		$clean = Config::sanitize( array( 'cdn_url' => 'https://cdn.example.com/assets' ) );
+		$this->assertSame( '', $clean['cdn_url'] );
+	}
+
+	public function test_sanitize_sitemap_url_requires_absolute_http_url(): void {
+		$this->assertSame( 'https://example.com/sitemap.xml', Config::sanitizeSitemapUrl( 'https://example.com/sitemap.xml' ) );
+		$this->assertSame( '', Config::sanitizeSitemapUrl( '/sitemap.xml' ) );
+		$this->assertSame( '', Config::sanitizeSitemapUrl( 'ftp://example.com/sitemap.xml' ) );
+		$this->assertSame( '', Config::sanitizeSitemapUrl( 'https://example.com:0/sitemap.xml' ) );
+
+		$this->assertSame( '', Config::sanitize( array( 'preload_sitemap' => 'sitemap.xml' ) )['preload_sitemap'] );
+	}
+
+	public function test_pattern_validation_detects_invalid_regex_but_accepts_wildcards(): void {
+		$this->assertTrue( Config::isValidPattern( '~^/checkout/.+~i' ) );
+		$this->assertTrue( Config::isValidPattern( '/checkout' ) );
+		$this->assertTrue( Config::isValidPattern( '/checkout*' ) );
+		$this->assertTrue( Config::isValidPattern( 'wordpress_logged_in_*' ) );
+		$this->assertFalse( Config::isValidPattern( '/^\/cart[$/' ) );
+		$this->assertFalse( Config::isValidPattern( '/(unclosed/' ) );
+
+		$invalid = Config::invalidPatterns( array(
+			'exclude_urls'         => array( '/cart', '/^\/broken[$/' ),
+			'bypass_user_agents'   => array( '~bot~i' ),
+			'critical_css_exclude' => array( '/(bad/' ),
+		) );
+		$this->assertSame( array( 'exclude_urls' => array( '/^\/broken[$/' ), 'critical_css_exclude' => array( '/(bad/' ) ), $invalid );
+	}
+
 	public function test_sanitize_keeps_defaults_for_missing_keys(): void {
 		$clean = Config::sanitize( array() );
 		$this->assertSame( 86400, $clean['ttl'] );

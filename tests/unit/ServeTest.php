@@ -222,6 +222,29 @@ namespace CosmicCache\Tests {
 			$this->assertNull( $encoding );
 		}
 
+		public function test_cache_headers_false_disables_all_caching_headers_and_304(): void {
+			$settings = $this->settings();
+			$this->assertNotEmpty( $this->callServe( 'cacheHeaders', array( $settings, 1700000000, 100 ) ) );
+
+			$settings['cache_headers'] = false;
+			$this->assertSame( array(), $this->callServe( 'cacheHeaders', array( $settings, 1700000000, 100 ) ) );
+
+			list( $out, $status ) = $this->run_child(
+				'$f = tempnam(sys_get_temp_dir(), "ccserve");' .
+				'file_put_contents($f, "HELLO_CACHE_BODY");' .
+				'$etag = sha1(filemtime($f) . ":" . filesize($f));' .
+				'$_SERVER = array("REQUEST_METHOD" => "GET", "HTTP_ACCEPT_ENCODING" => "", "HTTP_IF_NONE_MATCH" => "\"" . $etag . "\"");' .
+				'$settings = ' . var_export( $settings, true ) . ';' .
+				'register_shutdown_function(function () use ($f) { echo "\n__RC__" . http_response_code() . "\n"; @unlink($f); });' .
+				'\\' . Serve::class . '::serve($settings, $f);' .
+				'echo "__UNREACHED__";'
+			);
+
+			$this->assertSame( 0, $status );
+			$this->assertStringContainsString( '__RC__200', $out );
+			$this->assertStringContainsString( 'HELLO_CACHE_BODY', $out );
+		}
+
 		public function test_http_conditionals_support_weak_and_list_and_ims_precedence(): void {
 			$mtime = 1700000000;
 			$etag  = 'abc123';
