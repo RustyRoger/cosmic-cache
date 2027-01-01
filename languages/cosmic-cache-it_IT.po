@@ -1011,3 +1011,12 @@ msgid "Processed %s URL."
 msgid_plural "Processed %s URLs."
 msgstr[0] "Elaborato %s URL."
 msgstr[1] "Elaborati %s URL."
+
+msgid "Request failed (HTTP %d)."
+msgstr "Richiesta non riuscita (HTTP %d)."
+
+msgid "Unexpected server response. Reload the page and try again."
+msgstr "Risposta del server non valida. Ricarica la pagina e riprova."
+
+msgid "Working…"
+msgstr "Operazione in corso…"

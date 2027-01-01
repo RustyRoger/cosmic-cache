@@ -670,3 +670,27 @@ if ( ! function_exists( '_n' ) ) {
 		return 1 === (int) $number ? $single : $plural;
 	}
 }
+
+if ( ! function_exists( 'plugins_url' ) ) {
+	function plugins_url( $path = '', $plugin = '' ) {
+		return 'https://example.com/wp-content/plugins/cosmic-cache/' . ltrim( (string) $path, '/' );
+	}
+}
+
+if ( ! function_exists( 'wp_enqueue_style' ) ) {
+	function wp_enqueue_style( $handle, $src = '', $deps = array(), $ver = false ) {
+		$GLOBALS['cosmic_test_enqueued_style'][ $handle ] = $src;
+	}
+}
+
+if ( ! function_exists( 'wp_enqueue_script' ) ) {
+	function wp_enqueue_script( $handle, $src = '', $deps = array(), $ver = false, $footer = false ) {
+		$GLOBALS['cosmic_test_enqueued_script'][ $handle ] = $src;
+	}
+}
+
+if ( ! function_exists( 'wp_localize_script' ) ) {
+	function wp_localize_script( $handle, $object_name, $l10n ) {
+		$GLOBALS['cosmic_test_localized'][ $handle ][ $object_name ] = $l10n;
+	}
+}

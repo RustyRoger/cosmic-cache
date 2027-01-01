@@ -12,7 +12,7 @@ $cache_enabled   = ! empty( $settings['enabled'] );
 $preload_blocked = \CosmicCache\Cache\Preloader::bypass_user_agent_patterns( $settings );
 
 ?>
-<div class="cosmic-tool-result" role="status" aria-live="polite"></div>
+<div class="cosmic-tool-result" role="status" aria-live="polite" aria-atomic="true"></div>
 <h2><?php esc_html_e( 'Tools', 'cosmic-cache' ); ?></h2>
 
 <table class="form-table" role="presentation">

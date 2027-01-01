@@ -204,8 +204,12 @@ final class SettingsPage {
 				'nonce'   => wp_create_nonce( 'cosmic_cache_admin' ),
 				'strings' => array(
 					'generating'        => __( 'Generating — this may take several seconds…', 'cosmic-cache' ),
+					'working'           => __( 'Working…', 'cosmic-cache' ),
 					'requestFailed'     => __( 'Request failed.', 'cosmic-cache' ),
 					'networkError'      => __( 'Network error. Check your connection and try again.', 'cosmic-cache' ),
+					'httpError'         => __( 'Request failed (HTTP %d).', 'cosmic-cache' ),
+					'invalidResponse'   => __( 'Unexpected server response. Reload the page and try again.', 'cosmic-cache' ),
+					'confirmPurgeAll'   => __( 'Purge the entire cache? Visitors will hit a cold cache.', 'cosmic-cache' ),
 					'confirmDirty'      => __( 'You have unsaved changes in this form. Continue and reload? Unsaved changes will be lost.', 'cosmic-cache' ),
 					'confirmDiscard'    => __( 'Discard the generated critical CSS draft? This cannot be undone.', 'cosmic-cache' ),
 					'confirmRevert'     => __( 'Revert to the previous critical CSS snippet? The current snippet will be replaced.', 'cosmic-cache' ),

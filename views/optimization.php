@@ -80,7 +80,7 @@ require __DIR__ . '/field-helpers.php';
 			<?php else : ?>
 				<p class="description"><?php esc_html_e( 'Generation needs the PHP DOM extension (ext-dom), which is not available on this server. Paste the snippet manually above.', 'cosmic-cache' ); ?></p>
 			<?php endif; ?>
-			<div class="cosmic-tool-result" role="status" aria-live="polite"></div>
+			<div class="cosmic-tool-result" role="status" aria-live="polite" aria-atomic="true"></div>
 			<div class="cosmic-critical-review">
 				<?php
 				echo \CosmicCache\Admin\SettingsPage::critical_review_html( \CosmicCache\Optimization\CriticalCSS::draft() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped by the renderer.

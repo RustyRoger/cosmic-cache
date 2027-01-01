@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Cosmic Cache 1.2.0\n"
-"POT-Creation-Date: 2027-01-01 19:03+0000\n"
+"POT-Creation-Date: 2027-01-01 19:05+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -49,11 +49,11 @@ msgstr ""
 msgid "Also store a .gz copy, served to clients advertising gzip. Roughly doubles disk usage; falls back to plain HTML."
 msgstr ""
 
-#: src/Admin/SettingsPage.php:294
+#: src/Admin/SettingsPage.php:298
 msgid "Apply draft"
 msgstr ""
 
-#: src/Admin/SettingsPage.php:280
+#: src/Admin/SettingsPage.php:284
 msgid "Apply it only after verifying the page renders without a flash of unstyled content."
 msgstr ""
 
@@ -123,7 +123,7 @@ msgstr ""
 msgid "Connect and read timeout in seconds (default 0.2, range 0.05–10). Keep it low so a stalled Redis never blocks PHP."
 msgstr ""
 
-#: src/Admin/SettingsPage.php:41 src/Admin/SettingsPage.php:42 src/Admin/SettingsPage.php:326
+#: src/Admin/SettingsPage.php:41 src/Admin/SettingsPage.php:42 src/Admin/SettingsPage.php:330
 msgid "Cosmic Cache"
 msgstr ""
 
@@ -279,15 +279,15 @@ msgstr ""
 msgid "Delete every cached page everywhere on the site."
 msgstr ""
 
-#: src/Admin/SettingsPage.php:296
+#: src/Admin/SettingsPage.php:300
 msgid "Discard draft"
 msgstr ""
 
-#: src/Admin/SettingsPage.php:210
+#: src/Admin/SettingsPage.php:214
 msgid "Discard the generated critical CSS draft? This cannot be undone."
 msgstr ""
 
-#: src/Admin/SettingsPage.php:287
+#: src/Admin/SettingsPage.php:291
 msgid "Draft critical CSS preview"
 msgstr ""
 
@@ -295,11 +295,11 @@ msgstr ""
 msgid "Draft discarded."
 msgstr ""
 
-#: src/Admin/SettingsPage.php:278
+#: src/Admin/SettingsPage.php:282
 msgid "Draft exceeds the inline size cap."
 msgstr ""
 
-#: src/Admin/SettingsPage.php:212
+#: src/Admin/SettingsPage.php:216
 msgid "Draft exceeds the inline size cap. Apply it anyway?"
 msgstr ""
 
@@ -311,7 +311,7 @@ msgstr ""
 msgid "Draft ready: %1$d rules kept, %2$d dropped, %3$d bytes. Review it below, then Apply or Discard."
 msgstr ""
 
-#: src/Admin/SettingsPage.php:249
+#: src/Admin/SettingsPage.php:253
 msgid "Draft waiting for review: %1$d rules kept, %2$d dropped, %3$d bytes, generated %4$s."
 msgstr ""
 
@@ -451,7 +451,7 @@ msgstr ""
 msgid "Minify HTML"
 msgstr ""
 
-#: src/Admin/SettingsPage.php:208
+#: src/Admin/SettingsPage.php:209
 msgid "Network error. Check your connection and try again."
 msgstr ""
 
@@ -595,7 +595,7 @@ msgstr ""
 msgid "Preload skipped: these bypass user-agent patterns also match the preloader user agent (Cosmic Cache Preloader/1.0): %s. Adjust or remove them to let preload cache pages."
 msgstr ""
 
-#: src/Admin/SettingsPage.php:285
+#: src/Admin/SettingsPage.php:289
 msgid "Preview draft CSS"
 msgstr ""
 
@@ -633,7 +633,7 @@ msgstr ""
 msgid "Purge on term changes"
 msgstr ""
 
-#: src/Cache/Purger.php:130
+#: src/Admin/SettingsPage.php:212 src/Cache/Purger.php:130
 msgid "Purge the entire cache? Visitors will hit a cold cache."
 msgstr ""
 
@@ -677,7 +677,11 @@ msgstr ""
 msgid "Remove query strings"
 msgstr ""
 
-#: src/Admin/SettingsPage.php:207
+#: src/Admin/SettingsPage.php:210
+msgid "Request failed (HTTP %d)."
+msgstr ""
+
+#: src/Admin/SettingsPage.php:208
 msgid "Request failed."
 msgstr ""
 
@@ -685,11 +689,11 @@ msgstr ""
 msgid "Requests from these user agents are never cached and never served from cache. One regex or wildcard pattern per line."
 msgstr ""
 
-#: src/Admin/SettingsPage.php:304
+#: src/Admin/SettingsPage.php:308
 msgid "Revert to previous snippet"
 msgstr ""
 
-#: src/Admin/SettingsPage.php:211
+#: src/Admin/SettingsPage.php:215
 msgid "Revert to the previous critical CSS snippet? The current snippet will be replaced."
 msgstr ""
 
@@ -801,6 +805,10 @@ msgstr ""
 msgid "Tools"
 msgstr ""
 
+#: src/Admin/SettingsPage.php:211
+msgid "Unexpected server response. Reload the page and try again."
+msgstr ""
+
 #: views/page-cache.php:18
 msgid "Vary on cookies"
 msgstr ""
@@ -809,12 +817,16 @@ msgstr ""
 msgid "Warm the cache on a schedule so the first visitor never pays for a miss."
 msgstr ""
 
-#: src/Admin/SettingsPage.php:267
+#: src/Admin/SettingsPage.php:271
 msgid "Warnings:"
 msgstr ""
 
 #: views/page-cache.php:20
 msgid "Whitelisted query params"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:207
+msgid "Working…"
 msgstr ""
 
 #: views/page-cache.php:34
@@ -829,7 +841,7 @@ msgstr ""
 msgid "You do not have permission to purge the cache."
 msgstr ""
 
-#: src/Admin/SettingsPage.php:209
+#: src/Admin/SettingsPage.php:213
 msgid "You have unsaved changes in this form. Continue and reload? Unsaved changes will be lost."
 msgstr ""
 
@@ -853,7 +865,7 @@ msgstr ""
 msgid "e.g. nocache, preview. These query params force a full cache bypass."
 msgstr ""
 
-#: src/Admin/SettingsPage.php:241
+#: src/Admin/SettingsPage.php:245
 msgid "just now"
 msgstr ""
 

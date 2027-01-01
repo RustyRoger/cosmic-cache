@@ -185,6 +185,35 @@ class AdminTest extends TestCase {
 		);
 	}
 
+	public function test_admin_js_uses_safe_dom_and_reports_http_and_json_errors(): void {
+		$js = (string) file_get_contents( dirname( __DIR__, 2 ) . '/assets/admin.js' );
+
+		$this->assertStringContainsString( 'textContent', $js );
+		$this->assertStringNotContainsString( "innerHTML = '<span", $js );
+		$this->assertStringContainsString( 'res.ok', $js );
+		$this->assertStringContainsString( 'JSON.parse', $js );
+		$this->assertStringContainsString( 'aria-busy', $js );
+		$this->assertStringContainsString( 'confirmPurgeAll', $js );
+		$this->assertStringContainsString( 'httpError', $js );
+		$this->assertStringContainsString( 'invalidResponse', $js );
+	}
+
+	public function test_enqueue_assets_localizes_all_admin_js_strings(): void {
+		$GLOBALS['cosmic_test_localized'] = array();
+		$page = new SettingsPage();
+		$page->enqueue_assets( 'settings_page_cosmic-cache' );
+
+		$data = $GLOBALS['cosmic_test_localized']['cosmic-cache-admin']['cosmicCache'] ?? array();
+		$this->assertArrayHasKey( 'strings', $data );
+		foreach ( array(
+			'generating', 'working', 'requestFailed', 'networkError', 'httpError',
+			'invalidResponse', 'confirmPurgeAll', 'confirmDirty', 'confirmDiscard',
+			'confirmRevert', 'confirmOverCap',
+		) as $key ) {
+			$this->assertNotEmpty( $data['strings'][ $key ] ?? '', "Missing localized JS string: {$key}" );
+		}
+	}
+
 	/**
 	 * @runInSeparateProcess
 	 */

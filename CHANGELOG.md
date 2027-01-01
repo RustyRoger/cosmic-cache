@@ -35,6 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Admin AJAX feedback and confirmations** (UI-M1, UI-M9, UI-M10, UI-L3,
+  F-15): the result live region stays in the DOM, messages are rendered with
+  DOM/textContent instead of HTML, HTTP/network/invalid-JSON failures are
+  reported distinctly, action buttons are disabled with `aria-busy` while a
+  request is in flight, the spinner follows the real request, and "Purge all"
+  asks for localized confirmation; all JS strings are localized from PHP.
 - **Purge/admin count messages** (UI-M6, F-06): "Purge URL(s)" now
   distinguishes processed URLs from cache files removed and lists URLs with no
   cached files; purge and write-failure messages use singular/plural forms and
