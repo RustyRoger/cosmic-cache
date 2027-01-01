@@ -109,6 +109,8 @@ from a persistent queue on the next tick.
 == Changelog ==
 
 = 1.2.0 =
+* Tab labels and admin JavaScript strings are extracted/translated; field
+  helpers no longer double-translate view strings.
 * Admin form controls have explicit labels, descriptions and unique ids;
   tabs expose aria-current and the Redis password row shows textual state.
 * Tools debug log reads only the last 100 lines without loading the whole

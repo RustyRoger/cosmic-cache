@@ -831,15 +831,6 @@ msgstr "Torna allo snippet precedente"
 msgid "Cosmic Cache could not write the advanced-cache.php drop-in (missing template or unwritable wp-content). Re-upload the complete plugin folder, then deactivate and reactivate."
 msgstr "Cosmic Cache non è riuscito a scrivere il drop-in advanced-cache.php (template mancante o wp-content non scrivibile). Ricarica la cartella completa del plugin, poi disattiva e riattiva."
 
-#~ msgid "Page Cache"
-#~ msgstr "Page Cache"
-
-#~ msgid "Optimization"
-#~ msgstr "Ottimizzazione"
-
-#~ msgid "Object Cache"
-#~ msgstr "Object Cache"
-
 msgid "Add defer to eligible external scripts when it cannot change execution order. JSON-LD/JSON scripts are never touched."
 msgstr "Aggiungi defer agli script esterni idonei quando non può cambiare l'ordine di esecuzione. Gli script JSON-LD/JSON non vengono mai toccati."
 
@@ -1033,3 +1024,16 @@ msgstr "Configurata — la password viene letta da %s in wp-config.php o dall'am
 
 msgid "Not configured — define %s in wp-config.php or the environment to authenticate Redis."
 msgstr "Non configurata — definisci %s in wp-config.php o nell'ambiente per autenticare Redis."
+
+
+msgid "CDN"
+msgstr "CDN"
+
+msgid "Object Cache"
+msgstr "Cache oggetti"
+
+msgid "Optimization"
+msgstr "Ottimizzazione"
+
+msgid "Page Cache"
+msgstr "Cache pagine"

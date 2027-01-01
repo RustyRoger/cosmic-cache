@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Admin tab labels and helper i18n** (UI-M4, UI-M5, F-16): tab labels are
+  literal `__()` strings extracted into the POT with Italian translations;
+  field helpers no longer re-translate already-translated view strings;
+  JavaScript UI strings are localized from PHP and covered by POT checks.
 - **Admin form labels and accessibility semantics** (UI-H1, UI-L1, UI-L2):
   every settings control has a unique id, an explicit `<label for>`, and
   `aria-describedby` pointing at its help text; checkbox labels are now the

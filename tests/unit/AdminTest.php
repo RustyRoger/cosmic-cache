@@ -185,6 +185,37 @@ class AdminTest extends TestCase {
 		);
 	}
 
+	public function test_pot_contains_tab_labels_and_localized_js_strings(): void {
+		$pot = (string) file_get_contents( dirname( __DIR__, 2 ) . '/languages/cosmic-cache.pot' );
+
+		foreach ( array( 'Page Cache', 'Optimization', 'CDN', 'Object Cache', 'Tools' ) as $label ) {
+			$this->assertStringContainsString( 'msgid "' . $label . '"', $pot, "Tab label missing from POT: {$label}" );
+		}
+		foreach ( array(
+			'Request failed (HTTP %d).',
+			'Unexpected server response. Reload the page and try again.',
+			'Network error. Check your connection and try again.',
+			'Purge the entire cache? Visitors will hit a cold cache.',
+		) as $js_string ) {
+			$this->assertStringContainsString( 'msgid "' . $js_string . '"', $pot, "JS string missing from POT: {$js_string}" );
+		}
+	}
+
+	public function test_field_helpers_do_not_retranslate_view_strings(): void {
+		$helpers = (string) file_get_contents( dirname( __DIR__, 2 ) . '/views/field-helpers.php' );
+
+		$this->assertStringNotContainsString( 'esc_html__( $label', $helpers );
+		$this->assertStringNotContainsString( 'esc_html__( $description', $helpers );
+		$this->assertStringNotContainsString( 'esc_html__( $text', $helpers );
+	}
+
+	public function test_admin_js_has_no_unlocalized_direct_alert_or_confirm(): void {
+		$js = (string) file_get_contents( dirname( __DIR__, 2 ) . '/assets/admin.js' );
+
+		$this->assertDoesNotMatchRegularExpression( "/window\.(?:alert|confirm)\(\s*['\"]/", $js );
+		$this->assertStringContainsString( "window.cosmicCache", $js );
+	}
+
 	public function test_admin_js_uses_safe_dom_and_reports_http_and_json_errors(): void {
 		$js = (string) file_get_contents( dirname( __DIR__, 2 ) . '/assets/admin.js' );
 

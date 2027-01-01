@@ -31,7 +31,7 @@ if ( ! function_exists( 'cosmic_field_checkbox' ) ) :
 	function cosmic_field_th( string $key, string $label ): string {
 		$id = cosmic_field_id( $key );
 		return '<tr><th scope="row"><label for="' . esc_attr( $id ) . '">'
-			. esc_html__( $label, 'cosmic-cache' ) . '</label></th><td>';
+			. esc_html( $label ) . '</label></th><td>';
 	}
 
 	/**
@@ -47,7 +47,7 @@ if ( ! function_exists( 'cosmic_field_checkbox' ) ) :
 		}
 		$id = cosmic_field_id( $key ) . '-description';
 		return '<p class="description" id="' . esc_attr( $id ) . '">'
-			. esc_html__( $description, 'cosmic-cache' ) . '</p>';
+			. esc_html( $description ) . '</p>';
 	}
 
 	/**
@@ -80,7 +80,7 @@ if ( ! function_exists( 'cosmic_field_checkbox' ) ) :
 			. cosmic_field_describedby( $key, $description ) . ' />'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
 		if ( '' !== $description ) {
 			echo '<p class="description" id="' . esc_attr( $id . '-description' ) . '">'
-				. esc_html__( $description, 'cosmic-cache' ) . '</p>';
+				. esc_html( $description ) . '</p>';
 		}
 		echo '</td></tr>';
 	}
@@ -134,12 +134,12 @@ if ( ! function_exists( 'cosmic_field_checkbox' ) ) :
 				$constant
 			);
 		}
-		echo '<tr><th scope="row">' . esc_html__( $label, 'cosmic-cache' ) . '</th><td>';
+		echo '<tr><th scope="row">' . esc_html( $label ) . '</th><td>';
 		echo '<p class="cosmic-secret-status" id="' . esc_attr( cosmic_field_id( $key ) . '-status' ) . '">'
 			. esc_html( $status ) . '</p>';
 		if ( '' !== $description ) {
 			echo '<p class="description" id="' . esc_attr( cosmic_field_id( $key ) . '-description' ) . '">'
-				. esc_html__( $description, 'cosmic-cache' ) . '</p>';
+				. esc_html( $description ) . '</p>';
 		}
 		echo '</td></tr>';
 	}
@@ -219,7 +219,7 @@ if ( ! function_exists( 'cosmic_field_checkbox' ) ) :
 			. cosmic_field_describedby( $key, $description ) . '>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
 		foreach ( $options as $value => $text ) {
 			$selected = ( $current === $value ) ? 'selected="selected"' : '';
-			echo '<option value="' . esc_attr( $value ) . '" ' . $selected . '>' . esc_html__( $text, 'cosmic-cache' ) . '</option>';
+			echo '<option value="' . esc_attr( $value ) . '" ' . $selected . '>' . esc_html( $text ) . '</option>';
 		}
 		echo '</select>';
 		echo cosmic_field_description( $key, $description ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in helper.

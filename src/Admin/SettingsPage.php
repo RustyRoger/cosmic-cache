@@ -18,17 +18,20 @@ use CosmicCache\Optimization\CriticalCSS;
 final class SettingsPage {
 
 	/**
-	 * Tabs.
+	 * Tab labels as literal translatable strings so the POT extractor sees
+	 * each one (UI-M5).
 	 *
-	 * @var array<string,string>
+	 * @return array<string,string>
 	 */
-	private $tabs = array(
-		'page-cache'   => 'Page Cache',
-		'optimization' => 'Optimization',
-		'cdn'          => 'CDN',
-		'object-cache' => 'Object Cache',
-		'tools'        => 'Tools',
-	);
+	private function tabs(): array {
+		return array(
+			'page-cache'   => __( 'Page Cache', 'cosmic-cache' ),
+			'optimization' => __( 'Optimization', 'cosmic-cache' ),
+			'cdn'          => __( 'CDN', 'cosmic-cache' ),
+			'object-cache' => __( 'Object Cache', 'cosmic-cache' ),
+			'tools'        => __( 'Tools', 'cosmic-cache' ),
+		);
+	}
 
 	public function __construct() {
 		add_action( 'admin_menu', array( $this, 'register_menu' ) );
@@ -334,11 +337,11 @@ final class SettingsPage {
 		}
 
 		echo '<h2 class="nav-tab-wrapper">';
-		foreach ( $this->tabs as $key => $label ) {
+		foreach ( $this->tabs() as $key => $label ) {
 			$class   = $active === $key ? ' nav-tab-active' : '';
 			$current = $active === $key ? ' aria-current="page"' : '';
 			echo '<a class="nav-tab' . esc_attr( $class ) . '" href="' . esc_url( add_query_arg( 'tab', $key, $url ) ) . '"' . $current . '>'
-				. esc_html__( $label, 'cosmic-cache' ) . '</a>';
+				. esc_html( $label ) . '</a>';
 		}
 		echo '</h2>';
 
@@ -366,9 +369,10 @@ final class SettingsPage {
 	 * @return string
 	 */
 	private function current_tab(): string {
-		$raw = isset( $_GET['tab'] ) ? wp_unslash( $_GET['tab'] ) : '';
-		$tab = is_string( $raw ) ? sanitize_key( $raw ) : '';
-		return isset( $this->tabs[ $tab ] ) ? $tab : 'page-cache';
+		$raw  = isset( $_GET['tab'] ) ? wp_unslash( $_GET['tab'] ) : '';
+		$tab  = is_string( $raw ) ? sanitize_key( $raw ) : '';
+		$tabs = $this->tabs();
+		return isset( $tabs[ $tab ] ) ? $tab : 'page-cache';
 	}
 
 	/**
