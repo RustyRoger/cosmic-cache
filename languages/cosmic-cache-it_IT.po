@@ -1037,3 +1037,7 @@ msgstr "Ottimizzazione"
 
 msgid "Page Cache"
 msgstr "Cache pagine"
+
+
+msgid "Cosmic Cache:"
+msgstr "Cosmic Cache:"

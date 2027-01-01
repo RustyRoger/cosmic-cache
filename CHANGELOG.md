@@ -35,6 +35,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Admin notices and feedback design system** (UI-M7, UI-M8): AJAX/tool
+  results reuse WordPress `notice-*` classes and dashicons instead of
+  hardcoded hex colors, so contrast follows the admin color scheme and
+  forced-colors mode; blocking conditions render as `notice-error`, risks as
+  `notice-warning`; the notice prefix is translatable, duplicate messages are
+  deduplicated, and the global object-cache warning is not repeated on the
+  Object Cache tab where the inline notice already explains the problem.
 - **Admin tab labels and helper i18n** (UI-M4, UI-M5, F-16): tab labels are
   literal `__()` strings extracted into the POT with Italian translations;
   field helpers no longer re-translate already-translated view strings;

@@ -25,6 +25,14 @@ final class Notice {
 	 */
 	public const ADVANCED_CACHE_HEADER_BYTES = 8192;
 
+	/**
+	 * Messages already rendered in this request, keyed by severity+message,
+	 * so overlapping checks never print the same notice twice (UI-M8).
+	 *
+	 * @var array<string,bool>
+	 */
+	private $rendered = array();
+
 	public function __construct() {
 		add_action( 'admin_notices', array( $this, 'render' ) );
 	}
@@ -39,11 +47,14 @@ final class Notice {
 			return;
 		}
 
+		$this->rendered = array();
+
 		// Activation soft-fail notice.
 		$notice = get_transient( 'cosmic_cache_notice' );
 		if ( $notice ) {
 			delete_transient( 'cosmic_cache_notice' );
-			$this->echo_warning( $this->message_for( (string) $notice ) );
+			$code = (string) $notice;
+			$this->echo_notice( $this->activation_type( $code ), $this->message_for( $code ) );
 		}
 
 		// One-shot admin tool notice (e.g. admin-bar purge PRG result).
@@ -51,47 +62,51 @@ final class Notice {
 		if ( is_array( $tool_notice ) && ! empty( $tool_notice['message'] ) ) {
 			delete_transient( 'cosmic_cache_admin_notice' );
 			if ( 'error' === ( $tool_notice['type'] ?? '' ) ) {
-				$this->echo_error( (string) $tool_notice['message'] );
+				$this->echo_notice( 'error', (string) $tool_notice['message'], true );
 			} else {
-				$this->echo_success( (string) $tool_notice['message'] );
+				$this->echo_notice( 'success', (string) $tool_notice['message'], true );
 			}
 		}
 
 		// PHP version. Runtime check: PHPStan knows the *analysis* PHP, not the
 		// WordPress host's — keep the guard for real-world installs.
 		if ( version_compare( PHP_VERSION, '8.0', '<' ) ) { // @phpstan-ignore if.alwaysFalse
-			$this->echo_warning( __( 'Cosmic Cache requires PHP 8.0 or newer.', 'cosmic-cache' ) );
+			$this->echo_notice( 'error', __( 'Cosmic Cache requires PHP 8.0 or newer.', 'cosmic-cache' ) );
 		}
 
 		// Multisite is single-site only for now.
 		if ( ! \CosmicCache\Config::multisiteAllowed() ) {
-			$this->echo_warning( __( 'Cosmic Cache does not yet support WordPress multisite. Caching is disabled on this network; define <code>COSMIC_CACHE_ALLOW_MULTISITE</code> to opt in (unsupported).', 'cosmic-cache' ) );
+			$this->echo_notice( 'error', __( 'Cosmic Cache does not yet support WordPress multisite. Caching is disabled on this network; define <code>COSMIC_CACHE_ALLOW_MULTISITE</code> to opt in (unsupported).', 'cosmic-cache' ) );
 		}
 
 		// Advanced-cache drop-in missing.
 		$advanced = WP_CONTENT_DIR . '/advanced-cache.php';
 		if ( ! is_file( $advanced ) ) {
-			$this->echo_warning( __( 'Cosmic Cache is active but the advanced-cache drop-in is missing. Deactivate and reactivate the plugin.', 'cosmic-cache' ) );
+			$this->echo_notice( 'error', __( 'Cosmic Cache is active but the advanced-cache drop-in is missing. Deactivate and reactivate the plugin.', 'cosmic-cache' ) );
 		} elseif ( ! defined( 'WP_CACHE' ) || ! WP_CACHE ) {
-			$this->echo_warning( __( 'Cosmic Cache needs <code>WP_CACHE</code> defined as true in wp-config.php to serve the page cache.', 'cosmic-cache' ) );
+			$this->echo_notice( 'error', __( 'Cosmic Cache needs <code>WP_CACHE</code> defined as true in wp-config.php to serve the page cache.', 'cosmic-cache' ) );
 		}
 
 		// Cache dir writable.
 		if ( ! is_dir( Config::cacheDir() ) || ! is_writable( Config::cacheDir() ) ) {
-			$this->echo_warning( sprintf(
+			$this->echo_notice( 'error', sprintf(
 				/* translators: %s: cache directory. */
 				__( 'Cosmic Cache cache directory is not writable: %s', 'cosmic-cache' ),
 				'<code>' . esc_html( Config::cacheDir() ) . '</code>'
 			) );
 		}
 
-		// Object-cache backend unavailable.
-		$settings = Config::load();
+		// Object-cache backend unavailable. On the Object Cache tab the inline
+		// notice already explains a missing backend, so skip the duplicate.
+		$settings         = Config::load();
+		$object_cache_tab = isset( $_GET['page'], $_GET['tab'] )
+			&& 'cosmic-cache' === $_GET['page']
+			&& 'object-cache' === $_GET['tab'];
 		if ( ! empty( $settings['object_cache_enabled'] ) ) {
 			$backend   = (string) ( $settings['object_cache_backend'] ?? 'redis' );
 			$available = \CosmicCache\ObjectCache\Status::available_backends();
-			if ( ! in_array( $backend, $available, true ) ) {
-				$this->echo_warning( sprintf(
+			if ( ! in_array( $backend, $available, true ) && ! ( $object_cache_tab && ! $available ) ) {
+				$this->echo_notice( 'error', sprintf(
 					/* translators: %s: backend name. */
 					__( 'Cosmic Cache object cache is enabled with backend %s, but that extension is not available or enabled.', 'cosmic-cache' ),
 					'<code>' . esc_html( $backend ) . '</code>'
@@ -101,13 +116,13 @@ final class Notice {
 
 		// Non-Cosmic object-cache drop-in present.
 		if ( \CosmicCache\ObjectCache\Status::dropin_exists() && ! \CosmicCache\ObjectCache\Status::dropin_is_cosmic() ) {
-			$this->echo_warning( __( 'A non-Cosmic object-cache drop-in is installed; Cosmic Cache will not overwrite it.', 'cosmic-cache' ) );
+			$this->echo_notice( 'warning', __( 'A non-Cosmic object-cache drop-in is installed; Cosmic Cache will not overwrite it.', 'cosmic-cache' ) );
 		}
 
 		// Non-Cosmic advanced-cache drop-in present.
 		$advanced_file = WP_CONTENT_DIR . '/advanced-cache.php';
 		if ( is_file( $advanced_file ) && ! self::advanced_cache_is_cosmic( $advanced_file ) ) {
-			$this->echo_warning( __( 'A non-Cosmic advanced-cache drop-in is installed; Cosmic Cache will not overwrite it.', 'cosmic-cache' ) );
+			$this->echo_notice( 'warning', __( 'A non-Cosmic advanced-cache drop-in is installed; Cosmic Cache will not overwrite it.', 'cosmic-cache' ) );
 		}
 
 		// Write failures.
@@ -115,7 +130,7 @@ final class Notice {
 		if ( $failures > 0 ) {
 			$formatted = number_format_i18n( $failures );
 			if ( $failures >= 100 ) {
-				$this->echo_error( sprintf(
+				$this->echo_notice( 'error', sprintf(
 					/* translators: %s: number of failures. */
 					_n(
 						'Cosmic Cache had %s cache write failure — caching is effectively broken. Check disk space and permissions in the cache directory.',
@@ -126,7 +141,7 @@ final class Notice {
 					$formatted
 				) );
 			} else {
-				$this->echo_warning( sprintf(
+				$this->echo_notice( 'warning', sprintf(
 					/* translators: 1: number of failures, 2: Tools tab URL. */
 					_n(
 						'Cosmic Cache had %1$s cache write failure. Check disk space and permissions. <a href="%2$s">Tools tab</a> for diagnostics.',
@@ -146,7 +161,7 @@ final class Notice {
 		if ( CriticalCSS::isStale()
 			&& ! empty( $settings['critical_css_enabled'] )
 			&& '' !== trim( (string) ( $settings['critical_css'] ?? '' ) ) ) {
-			$this->echo_warning( sprintf(
+			$this->echo_notice( 'warning', sprintf(
 				/* translators: %s: link to the Optimization tab. */
 				__( 'Your theme or plugins changed — the pasted Critical CSS may be stale (suboptimal paint, no breakage). <a href="%s">Regenerate it in the Optimization tab</a>, then save to clear this notice.', 'cosmic-cache' ),
 				esc_url( admin_url( 'options-general.php?page=cosmic-cache&tab=optimization' ) )
@@ -172,6 +187,32 @@ final class Notice {
 		$chunk = fread( $handle, self::ADVANCED_CACHE_HEADER_BYTES );
 		fclose( $handle );
 		return is_string( $chunk ) && false !== strpos( $chunk, 'Cosmic Cache — advanced-cache drop-in' );
+	}
+
+	/**
+	 * Severity for an activation notice code: blocking failures are errors,
+	 * compatibility warnings that leave a working choice are warnings (UI-M8).
+	 *
+	 * @param string $code
+	 * @return string
+	 */
+	private function activation_type( string $code ): string {
+		switch ( $code ) {
+			case 'advanced_cache_foreign':
+				return 'warning';
+			case 'wp_content_readonly':
+			case 'wp_config_readonly':
+			case 'wp_cache_disabled':
+			case 'wp_config_symlink':
+			case 'config_write_failed':
+			case 'cache_dir_unwritable':
+			case 'object_cache_dropin_failed':
+			case 'upgrade_regenerate_failed':
+			case 'advanced_cache_write_failed':
+				return 'error';
+			default:
+				return 'warning';
+		}
 	}
 
 	/**
@@ -208,26 +249,24 @@ final class Notice {
 	}
 
 	/**
-	 * @param string $message
+	 * Print a WordPress admin notice with a translatable prefix and dedup
+	 * identical messages within the same request (UI-M7, UI-M8).
+	 *
+	 * @param string $type        One of error, warning, success, info.
+	 * @param string $message     Already-localized message (HTML allowed).
+	 * @param bool   $dismissible Whether to show the WordPress dismiss button.
 	 * @return void
 	 */
-	private function echo_warning( string $message ): void {
-		echo '<div class="notice notice-warning"><p>Cosmic Cache: ' . wp_kses_post( $message ) . '</p></div>';
-	}
-
-	/**
-	 * @param string $message
-	 * @return void
-	 */
-	private function echo_error( string $message ): void {
-		echo '<div class="notice notice-error is-dismissible"><p>Cosmic Cache: ' . wp_kses_post( $message ) . '</p></div>';
-	}
-
-	/**
-	 * @param string $message
-	 * @return void
-	 */
-	private function echo_success( string $message ): void {
-		echo '<div class="notice notice-success is-dismissible"><p>Cosmic Cache: ' . wp_kses_post( $message ) . '</p></div>';
+	private function echo_notice( string $type, string $message, bool $dismissible = false ): void {
+		$type = in_array( $type, array( 'error', 'warning', 'success', 'info' ), true ) ? $type : 'info';
+		$key  = $type . '|' . $message;
+		if ( isset( $this->rendered[ $key ] ) ) {
+			return;
+		}
+		$this->rendered[ $key ] = true;
+		$class                  = 'notice notice-' . $type . ( $dismissible ? ' is-dismissible' : '' );
+		echo '<div class="' . esc_attr( $class ) . '"><p><strong>'
+			. esc_html__( 'Cosmic Cache:', 'cosmic-cache' ) . '</strong> '
+			. wp_kses_post( $message ) . '</p></div>';
 	}
 }

@@ -6,33 +6,25 @@
 	width: 240px;
 }
 
-/* Live region stays in the accessibility tree even while empty (UI-M1). */
+/* Live region stays in the accessibility tree even while empty (UI-M1).
+   Result states use WordPress notice classes and dashicons instead of a
+   separate color system (UI-M7). */
 .cosmic-cache-wrap .cosmic-tool-result {
 	margin-top: 8px;
-	padding: 8px 12px;
-	border-radius: 4px;
-	border-left: 4px solid transparent;
 }
 
 .cosmic-cache-wrap .cosmic-tool-result:empty {
 	margin: 0;
 	padding: 0;
-	border-left: 0;
+	border: 0;
 }
 
-.cosmic-cache-wrap .cosmic-tool-result.ok {
-	background: #e7f6e7;
-	border-left-color: #46b450;
-}
-
-.cosmic-cache-wrap .cosmic-tool-result.err {
-	background: #fbeaea;
-	border-left-color: #dc3232;
-}
-
-.cosmic-cache-wrap .cosmic-tool-result.loading {
-	background: #f0f6fc;
-	border-left-color: #72aee6;
+.cosmic-cache-wrap .cosmic-tool-result .dashicons {
+	vertical-align: middle;
+	margin-right: 6px;
+	width: 18px;
+	height: 18px;
+	font-size: 18px;
 }
 
 .cosmic-cache-wrap .cosmic-tool-result .spinner {

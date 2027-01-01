@@ -34,7 +34,14 @@
 		if (!el) {
 			return;
 		}
-		el.className = 'cosmic-tool-result ' + state;
+		// Reuse WordPress admin notice classes so colors and contrast follow
+		// the active admin color scheme and forced-colors mode (UI-M7).
+		var noticeClass = {
+			ok: ' notice notice-success inline',
+			err: ' notice notice-error inline',
+			loading: ' notice notice-info inline'
+		};
+		el.className = 'cosmic-tool-result' + (noticeClass[state] || '');
 		el.setAttribute('aria-busy', state === 'loading' ? 'true' : 'false');
 		while (el.firstChild) {
 			el.removeChild(el.firstChild);
@@ -44,6 +51,11 @@
 			spinner.className = 'spinner is-active';
 			spinner.setAttribute('aria-hidden', 'true');
 			el.appendChild(spinner);
+		} else {
+			var icon = document.createElement('span');
+			icon.className = 'dashicons ' + (state === 'ok' ? 'dashicons-yes-alt' : 'dashicons-warning');
+			icon.setAttribute('aria-hidden', 'true');
+			el.appendChild(icon);
 		}
 		var text = document.createElement('span');
 		text.textContent = String(message || '');

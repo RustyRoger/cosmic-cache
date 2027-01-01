@@ -418,7 +418,7 @@ Each stage is an isolated filter (`cosmic_cache_html_stage_*`) and is skipped wh
   - Tools tab: Purge Cache, Purge URL(s) textarea, Preload Now, Debug log viewer (shown when debug logging is active — the `debug` setting or `COSMIC_CACHE_DEBUG`). The viewer reads a bounded tail (last 100 lines via `Config::debugLogTail()`), shows how to toggle debug logging via WP-CLI or the constant, and includes a `<noscript>` WP-CLI fallback.
 - **Admin bar**: when `show_admin_bar_button` is enabled, a "Clear cache" button (nonce-guarded, `manage_options`) appears in the toolbar for quick purges. It submits a confirmed POST to `admin-post.php` (`cosmic_purge_all`), redirects back with PRG and shows a one-shot result notice; GET requests and stale nonces never purge and report an error.
 - **PurgeController**: authenticated AJAX actions `cosmic_purge_all`, `cosmic_purge_urls`, `cosmic_preload`; nonce `cosmic_cache_admin`; capability `manage_options`.
-- **Notice.php**: warnings for missing drop-in, unwritable cache dir, PHP < 8.0, unavailable object-cache backend, non-Cosmic drop-in detected, possibly-stale critical CSS.
+- **Notice.php**: blocking conditions (missing drop-in, `WP_CACHE` false, unwritable cache dir, PHP < 8.0, multisite, unavailable configured object-cache backend, write-failure threshold) render as `notice-error`; risks to verify (non-Cosmic drop-in, write failures below threshold, possibly-stale critical CSS) as `notice-warning`; one-shot tool results as `notice-success`/`notice-error`. The `Cosmic Cache:` prefix is translatable and identical messages are deduplicated within a request; the global object-cache notice is suppressed on the Object Cache tab when the inline notice already covers a missing backend.
 
 ---
 

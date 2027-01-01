@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Cosmic Cache 1.2.0\n"
-"POT-Creation-Date: 2027-01-01 19:12+0000\n"
+"POT-Creation-Date: 2027-01-01 19:23+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -21,11 +21,11 @@ msgid_plural "%s cache files removed."
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/Admin/Notice.php:110
+#: src/Admin/Notice.php:125
 msgid "A non-Cosmic advanced-cache drop-in is installed; Cosmic Cache will not overwrite it."
 msgstr ""
 
-#: src/Admin/Notice.php:104
+#: src/Admin/Notice.php:119
 msgid "A non-Cosmic object-cache drop-in is installed; Cosmic Cache will not overwrite it."
 msgstr ""
 
@@ -135,23 +135,23 @@ msgstr ""
 msgid "Cosmic Cache"
 msgstr ""
 
-#: src/Admin/Notice.php:83
+#: src/Admin/Notice.php:94
 msgid "Cosmic Cache cache directory is not writable: %s"
 msgstr ""
 
-#: src/Admin/Notice.php:188
+#: src/Admin/Notice.php:229
 msgid "Cosmic Cache could not add WP_CACHE to wp-config.php (not writable). The page cache is disabled until you add it manually."
 msgstr ""
 
-#: src/Admin/Notice.php:196
+#: src/Admin/Notice.php:237
 msgid "Cosmic Cache could not create its cache directory. Check permissions on wp-content/cache."
 msgstr ""
 
-#: src/Admin/Notice.php:200
+#: src/Admin/Notice.php:241
 msgid "Cosmic Cache could not regenerate its drop-ins after the update. Check wp-content permissions, then deactivate and reactivate."
 msgstr ""
 
-#: src/Admin/Notice.php:194
+#: src/Admin/Notice.php:235
 msgid "Cosmic Cache could not write its config file."
 msgstr ""
 
@@ -159,51 +159,51 @@ msgstr ""
 msgid "Cosmic Cache could not write its runtime config file, so the settings were not saved. Check the cache directory permissions and try again."
 msgstr ""
 
-#: src/Admin/Notice.php:204
+#: src/Admin/Notice.php:245
 msgid "Cosmic Cache could not write the advanced-cache.php drop-in (missing template or unwritable wp-content). Re-upload the complete plugin folder, then deactivate and reactivate."
 msgstr ""
 
-#: src/Admin/Notice.php:198
+#: src/Admin/Notice.php:239
 msgid "Cosmic Cache could not write the object-cache drop-in. Check the backend extension and wp-content permissions, then reactivate."
 msgstr ""
 
-#: src/Admin/Notice.php:186
+#: src/Admin/Notice.php:227
 msgid "Cosmic Cache could not write to wp-content. Cache is disabled."
 msgstr ""
 
-#: src/Admin/Notice.php:68
+#: src/Admin/Notice.php:79
 msgid "Cosmic Cache does not yet support WordPress multisite. Caching is disabled on this network; define <code>COSMIC_CACHE_ALLOW_MULTISITE</code> to opt in (unsupported)."
 msgstr ""
 
-#: src/Admin/Notice.php:202
+#: src/Admin/Notice.php:243
 msgid "Cosmic Cache found an existing advanced-cache.php it did not generate and left it untouched."
 msgstr ""
 
-#: src/Admin/Notice.php:131
+#: src/Admin/Notice.php:146
 msgid "Cosmic Cache had %1$s cache write failure. Check disk space and permissions. <a href=\"%2$s\">Tools tab</a> for diagnostics."
 msgid_plural "Cosmic Cache had %1$s cache write failures. Check disk space and permissions. <a href=\"%2$s\">Tools tab</a> for diagnostics."
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/Admin/Notice.php:120
+#: src/Admin/Notice.php:135
 msgid "Cosmic Cache had %s cache write failure — caching is effectively broken. Check disk space and permissions in the cache directory."
 msgid_plural "Cosmic Cache had %s cache write failures — caching is effectively broken. Check disk space and permissions in the cache directory."
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/Admin/Notice.php:74
+#: src/Admin/Notice.php:85
 msgid "Cosmic Cache is active but the advanced-cache drop-in is missing. Deactivate and reactivate the plugin."
 msgstr ""
 
-#: src/Admin/Notice.php:76
+#: src/Admin/Notice.php:87
 msgid "Cosmic Cache needs <code>WP_CACHE</code> defined as true in wp-config.php to serve the page cache."
 msgstr ""
 
-#: src/Admin/Notice.php:206
+#: src/Admin/Notice.php:247
 msgid "Cosmic Cache needs attention."
 msgstr ""
 
-#: src/Admin/Notice.php:96
+#: src/Admin/Notice.php:111
 msgid "Cosmic Cache object cache is enabled with backend %s, but that extension is not available or enabled."
 msgstr ""
 
@@ -211,16 +211,20 @@ msgstr ""
 msgid "Cosmic Cache preload"
 msgstr ""
 
-#: src/Admin/Notice.php:63
+#: src/Admin/Notice.php:74
 msgid "Cosmic Cache requires PHP 8.0 or newer."
 msgstr ""
 
-#: src/Admin/Notice.php:190
+#: src/Admin/Notice.php:231
 msgid "Cosmic Cache respects WP_CACHE defined as false in wp-config.php and did not modify it. Set it to true to enable the page cache."
 msgstr ""
 
-#: src/Admin/Notice.php:192
+#: src/Admin/Notice.php:233
 msgid "Cosmic Cache will not modify a symlinked wp-config.php. Add define( 'WP_CACHE', true ); manually to enable the page cache."
+msgstr ""
+
+#: src/Admin/Notice.php:269
+msgid "Cosmic Cache:"
 msgstr ""
 
 #: src/Admin/PurgeController.php:249
@@ -877,7 +881,7 @@ msgstr ""
 msgid "You have unsaved changes in this form. Continue and reload? Unsaved changes will be lost."
 msgstr ""
 
-#: src/Admin/Notice.php:151
+#: src/Admin/Notice.php:166
 msgid "Your theme or plugins changed — the pasted Critical CSS may be stale (suboptimal paint, no breakage). <a href=\"%s\">Regenerate it in the Optimization tab</a>, then save to clear this notice."
 msgstr ""
 
