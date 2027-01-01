@@ -120,4 +120,21 @@ class PackagingTest extends TestCase {
 		$this->assertFileExists( $root . '/composer.lock' );
 		$this->assertStringNotContainsString( 'composer.lock', (string) file_get_contents( $root . '/.gitignore' ) );
 	}
+
+	public function test_changelog_has_no_bare_at_mentions(): void {
+		$changelog = (string) file_get_contents( dirname( __DIR__, 2 ) . '/CHANGELOG.md' );
+
+		// Strip fenced blocks, inline code spans and HTML comments: GitHub only
+		// turns bare @tokens in release notes into @mentions / Contributors.
+		$clean = (string) preg_replace( '/```.*?```/s', '', $changelog );
+		$clean = (string) preg_replace( '/`[^`\n]*`/', '', $clean );
+		$clean = (string) preg_replace( '/<!--.*?-->/s', '', $clean );
+
+		$count = preg_match_all( '/(?<![A-Za-z0-9._%+-])@[A-Za-z0-9][A-Za-z0-9-]*/', $clean, $matches );
+		$this->assertSame(
+			0,
+			(int) $count,
+			'Bare @mention-like tokens in CHANGELOG.md would show as false release contributors: ' . implode( ', ', (array) $matches[0] )
+		);
+	}
 }

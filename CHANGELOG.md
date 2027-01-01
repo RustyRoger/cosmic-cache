@@ -168,7 +168,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (OP-8); `remove_query_strings` preserves entities and page links (OP-9);
   CDN rewriting replaces exact attributes, protects raw-text blocks and
   handles scheme-relative URLs/srcset data URIs (OP-10); Combine preserves
-  defer/execution semantics, CSS media/root url/@import and GC/purge of
+  defer/execution semantics, CSS media/root url/`@import` and GC/purge of
   bundles (OP-7/OP-11/OP-14); Critical CSS escapes the snippet, skips
   alternate stylesheets and uses a CSP-safe loader (OP-15); the critical CSS
   generator preserves cascade order and modern at-rules, fixes html/body

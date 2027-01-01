@@ -80,6 +80,9 @@ Use conventional-commit style prefixes: `feat:`, `fix:`, `docs:`, `test:`,
 
 - Keep the plugin header (`cosmic-cache.php`), `readme.txt` Stable tag and
   the `CHANGELOG.md` section in sync — the `guard` job blocks mismatched tags.
+- Avoid bare `@name` tokens in `CHANGELOG.md` (including CSS `@import` or
+  `@media`): GitHub release notes turn them into @mentions and show a false
+  "Contributors" entry. Wrap them in backticks.
 - `readme.txt` Tags must stay at 5 or fewer (directory anti-spam rule).
 - Release: `git tag -a vX.Y.Z -m "..." && git push origin main vX.Y.Z`.
   `release.yml` runs the full CI gate (unit tests, PHPStan, PHPCS,
