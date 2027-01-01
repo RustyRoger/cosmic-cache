@@ -942,7 +942,9 @@ msgid "Preload skipped: these bypass user-agent patterns also match the preloade
 msgstr "Precaricamento saltato: questi pattern di user-agent di bypass corrispondono anche allo user-agent del precaricatore (Cosmic Cache Preloader/1.0): %s. Modificali o rimuovili per consentire il precaricamento."
 
 msgid "Cache purged (%s file removed)."
-msgstr "Cache svuotata (%s file rimosso)."
+msgid_plural "Cache purged (%s files removed)."
+msgstr[0] "Cache svuotata (%s file rimosso)."
+msgstr[1] "Cache svuotata (%s file rimossi)."
 
 msgid "Purge the entire cache? Visitors will hit a cold cache."
 msgstr "Svuotare l'intera cache? I visitatori troveranno la cache fredda."
