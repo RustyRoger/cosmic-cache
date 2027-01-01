@@ -37,12 +37,14 @@ W option update cosmic_cache_settings \
   --format=json >/dev/null
 W eval 'CosmicCache\ObjectCache\DropInGenerator::generate(CosmicCache\Config::load());'
 PE 'grep -q "backend.*redis" /var/www/html/wp-content/object-cache.php && echo "object-cache drop-in OK"'
-W cosmic status | grep -i "object-cache"
+status_out=$(W cosmic status)
+grep -i "object-cache" <<< "$status_out"
 
 W transient set cosmic_xtest hello >/dev/null
 value=$(W transient get cosmic_xtest 2>/dev/null | tr -d '\r')
 [ "$value" = "hello" ] && echo "transient round-trip OK" || { echo "transient FAILED ($value)"; exit 1; }
-RC --scan --pattern '*cosmic_xtest*' 2>/dev/null | grep -q . && echo "redis holds key OK"
+scan_out=$(RC --scan --pattern '*cosmic_xtest*' 2>/dev/null || true)
+[ -n "$scan_out" ] && echo "redis holds key OK"
 W transient delete cosmic_xtest >/dev/null
 
 echo "== 2. Optimization pipeline on real HTML =="
@@ -64,11 +66,11 @@ W eval 'CosmicCache\Config::compile();'
 
 page_url=$(W post list --post_type=page --post__in="$WP_ID" --field=url | head -1 | tr -d '\r')
 html=$(curl -s "$page_url")
-echo "$html" | grep -q 'loading="lazy"' && echo "lazyload OK" || { echo "lazyload FAILED"; exit 1; }
-echo "$html" | grep -q 'cdn.example.com' && echo "cdn rewrite OK" || { echo "cdn FAILED"; exit 1; }
-echo "$html" | grep -q 'defer' && echo "defer OK" || { echo "defer FAILED"; exit 1; }
-echo "$html" | grep -q 'color: red;' && echo "minify OK (style preserved)" || { echo "minify FAILED"; exit 1; }
-echo "$html" | grep -q 'var a = 1;' && echo "script preserved OK" || { echo "script preserve FAILED"; exit 1; }
+grep -q 'loading="lazy"' <<< "$html" && echo "lazyload OK" || { echo "lazyload FAILED"; exit 1; }
+grep -q 'cdn.example.com' <<< "$html" && echo "cdn rewrite OK" || { echo "cdn FAILED"; exit 1; }
+grep -q 'defer' <<< "$html" && echo "defer OK" || { echo "defer FAILED"; exit 1; }
+grep -q 'color: red;' <<< "$html" && echo "minify OK (style preserved)" || { echo "minify FAILED"; exit 1; }
+grep -q 'var a = 1;' <<< "$html" && echo "script preserved OK" || { echo "script preserve FAILED"; exit 1; }
 
 W post delete "$WP_ID" --force >/dev/null 2>&1 || true
 PE 'rm -rf /var/www/html/wp-content/mu-plugins'
@@ -107,13 +109,16 @@ W option update page_on_front "$FRONT_PID" >/dev/null
 W option update page_for_posts "$POSTS_PID" >/dev/null
 posts_url=$(W post list --post_type=page --post__in="$POSTS_PID" --field=url | head -1 | tr -d '\r')
 curl -s -o /dev/null "$posts_url"
-curl -s -D - -o /dev/null "$posts_url" | grep -qi 'x-cache: hit' && echo "posts page warmed"
+curl -s -D - -o /dev/null "$posts_url" > "$TMPCMP/posts-headers.txt"
+grep -qi 'x-cache: hit' "$TMPCMP/posts-headers.txt" && echo "posts page warmed" || true
 SP_PID=$(W post create --post_status=publish --post_title="News flash" --porcelain | tr -d '\r')
-curl -s -D - -o /dev/null "$posts_url" | grep -qi 'x-cache: hit' && { echo "posts page NOT purged on publish (BAD)"; exit 1; } || echo "posts page purged on publish OK"
+curl -s -D - -o /dev/null "$posts_url" > "$TMPCMP/posts-headers.txt"
+grep -qi 'x-cache: hit' "$TMPCMP/posts-headers.txt" && { echo "posts page NOT purged on publish (BAD)"; exit 1; } || echo "posts page purged on publish OK"
 curl -s -o /dev/null "$posts_url"
 FUT_PID=$(W post create --post_status=future --post_date_gmt="$(date -u -d '2 minutes ago' '+%Y-%m-%d %H:%M:%S')" --post_title="Scheduled news" --porcelain | tr -d '\r')
 W cron event run publish_future_post >/dev/null 2>&1 || W eval "do_action('publish_future_post', $FUT_PID);" >/dev/null
-curl -s -D - -o /dev/null "$posts_url" | grep -qi 'x-cache: hit' && { echo "posts page NOT purged on scheduled publish (BAD)"; exit 1; } || echo "posts page purged on scheduled publish OK"
+curl -s -D - -o /dev/null "$posts_url" > "$TMPCMP/posts-headers.txt"
+grep -qi 'x-cache: hit' "$TMPCMP/posts-headers.txt" && { echo "posts page NOT purged on scheduled publish (BAD)"; exit 1; } || echo "posts page purged on scheduled publish OK"
 W post delete "$SP_PID" --force >/dev/null 2>&1 || true
 W post delete "$FUT_PID" --force >/dev/null 2>&1 || true
 W option update show_on_front posts >/dev/null
@@ -138,7 +143,8 @@ done
 PE 'grep -q "cosmic" /var/www/html/wp-content/cache/cosmic/debug.log 2>/dev/null && echo "debug.log OK" || { echo "debug.log MISSING"; exit 1; }'
 # Guarantee the last line is a served HIT so the perf gate measures a warm
 # serve (the retry above may have stopped on a "miss" line).
-curl -s -D - -o /dev/null "$URL/" | grep -qi 'x-cache: hit'
+curl -s -D - -o /dev/null "$URL/" > "$TMPCMP/home-headers.txt"
+grep -qi 'x-cache: hit' "$TMPCMP/home-headers.txt"
 ms=$(PE 'tail -1 /var/www/html/wp-content/cache/cosmic/debug.log | sed -nE "s/.* in ([0-9.]+) ms.*/\1/p" | tr -d "\r"')
 [ -n "$ms" ] && echo "warm serve: ${ms} ms" || { echo "perf gate: no serve timing line"; exit 1; }
 awk -v m="$ms" 'BEGIN { if (m < 5) exit 0; exit 1 }' && echo "perf gate OK (<5ms)" || { echo "perf gate FAILED (${ms} ms)"; exit 1; }
@@ -149,7 +155,8 @@ echo "== 6. HTTP headers / 304 =="
 curl -s -o /dev/null "$URL/"
 etag=$(curl -s -D - -o /dev/null "$URL/" | grep -i '^etag:' | tr -d '\r' | awk '{print $2}')
 [ -n "$etag" ] && echo "ETag present" || { echo "ETag MISSING"; exit 1; }
-curl -s -D - -o /dev/null "$URL/" | grep -qi 'x-cache: hit' && echo "X-Cache HIT OK"
+curl -s -D - -o /dev/null "$URL/" > "$TMPCMP/home-headers.txt"
+grep -qi 'x-cache: hit' "$TMPCMP/home-headers.txt" && echo "X-Cache HIT OK"
 code=$(curl -s -o /dev/null -w '%{http_code}' -H "If-None-Match: $etag" "$URL/")
 [ "$code" = "304" ] && echo "304 OK" || { echo "304 FAILED (got $code)"; exit 1; }
 

@@ -430,7 +430,7 @@ wp cosmic status            # settings, drop-in health, cache size/count
 wp cosmic purge             # purge all
 wp cosmic purge <url>       # purge one URL
 wp cosmic preload           # run preloader now
-wp cosmic critical-css [--url=<url>] [--apply] [--force]  # heuristic critical-CSS draft (manual-only)
+wp cosmic critical-css [--page-url=<url>] [--apply] [--force]  # heuristic critical-CSS draft (manual-only)
 wp cosmic debug on|off      # toggle the stored debug setting (COSMIC_CACHE_DEBUG still wins)
 ```
 

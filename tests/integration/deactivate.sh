@@ -37,7 +37,7 @@ echo "== 2. Own WP_CACHE + warm a page =="
 W eval 'update_option("cosmic_cache_owns_wp_cache", "1");'
 PID=$(W post create --post_type=page --post_status=publish --post_title="Deact Test" --porcelain)
 curl -s -o /dev/null "$URL/?page_id=$PID"
-PE 'test -d /var/www/html/wp-content/cache/cosmic && find /var/www/html/wp-content/cache/cosmic -name "*.html" | grep -q . && echo "cache dir populated" || { echo "cache dir not populated (BAD)"; exit 1; }'
+PE 'test -d /var/www/html/wp-content/cache/cosmic && [ -n "$(find /var/www/html/wp-content/cache/cosmic -name "*.html" -print -quit)" ] && echo "cache dir populated" || { echo "cache dir not populated (BAD)"; exit 1; }'
 
 echo "== 3. Deactivate =="
 W plugin deactivate cosmic-cache >/dev/null

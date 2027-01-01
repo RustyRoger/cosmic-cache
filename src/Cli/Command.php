@@ -6,7 +6,7 @@
  *   wp cosmic purge
  *   wp cosmic purge <url>
  *   wp cosmic preload
- *   wp cosmic critical-css [--url=<url>] [--apply] [--force]
+ *   wp cosmic critical-css [--page-url=<url>] [--apply] [--force]
  *   wp cosmic debug on|off
  *
  * @package cosmic-cache
@@ -113,8 +113,9 @@ class Command {
 	 *
 	 * ## OPTIONS
 	 *
-	 * [--url=<url>]
+	 * [--page-url=<url>]
 	 * : Page to analyze. Repeatable; defaults to the homepage. Max 5.
+	 * (Named --page-url to avoid colliding with WP-CLI's global --url.)
 	 *
 	 * [--apply]
 	 * : Apply the draft as the live snippet after generation.
@@ -125,14 +126,14 @@ class Command {
 	 * ## EXAMPLES
 	 *
 	 *     wp cosmic critical-css
-	 *     wp cosmic critical-css --url=https://example.com/ --url=https://example.com/shop/ --apply
+	 *     wp cosmic critical-css --page-url=https://example.com/ --page-url=https://example.com/shop/ --apply
 	 */
 	public function critical_css( $args, $assoc_args ) {
 		$this->assert_permission();
 
 		$urls = array();
-		if ( ! empty( $assoc_args['url'] ) ) {
-			$urls = is_array( $assoc_args['url'] ) ? $assoc_args['url'] : array( $assoc_args['url'] );
+		if ( ! empty( $assoc_args['page-url'] ) ) {
+			$urls = is_array( $assoc_args['page-url'] ) ? $assoc_args['page-url'] : array( $assoc_args['page-url'] );
 		}
 		if ( ! $urls && function_exists( 'home_url' ) ) {
 			$urls = array( home_url( '/' ) );

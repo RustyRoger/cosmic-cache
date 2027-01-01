@@ -26,8 +26,8 @@ W eval 'CosmicCache\Config::compile();' >/dev/null
 W cosmic purge >/dev/null
 curl -s -o /dev/null "$URL/"
 hdrs=$(curl -s -D - -o /dev/null "$URL/")
-echo "$hdrs" | grep -qi 'x-sendfile:' && { echo "DEFAULT LEAKS X-Sendfile (BAD)"; exit 1; } || echo "no X-Sendfile OK"
-echo "$hdrs" | grep -qi 'x-accel-redirect:' && { echo "DEFAULT LEAKS X-Accel (BAD)"; exit 1; } || echo "no X-Accel-Redirect OK"
+grep -qi 'x-sendfile:' <<< "$hdrs" && { echo "DEFAULT LEAKS X-Sendfile (BAD)"; exit 1; } || echo "no X-Sendfile OK"
+grep -qi 'x-accel-redirect:' <<< "$hdrs" && { echo "DEFAULT LEAKS X-Accel (BAD)"; exit 1; } || echo "no X-Accel-Redirect OK"
 # A 200 with a non-empty body: readfile path.
 code=$(echo "$hdrs" | head -1 | awk '{print $2}')
 [ "$code" = "200" ] || { echo "unexpected status $code"; exit 1; }
@@ -62,7 +62,7 @@ W eval 'CosmicCache\Config::compile();' >/dev/null
 W cosmic purge >/dev/null
 curl -s -o /dev/null "$URL/"
 hdrs2=$(curl -s -D - -o /dev/null "$URL/")
-echo "$hdrs2" | grep -qi 'x-sendfile:' && { echo "bogus leaked X-Sendfile (BAD)"; exit 1; } || echo "no X-Sendfile OK"
-echo "$hdrs2" | grep -qi 'x-accel-redirect:' && { echo "bogus leaked X-Accel (BAD)"; exit 1; } || echo "no X-Accel-Redirect OK"
+grep -qi 'x-sendfile:' <<< "$hdrs2" && { echo "bogus leaked X-Sendfile (BAD)"; exit 1; } || echo "no X-Sendfile OK"
+grep -qi 'x-accel-redirect:' <<< "$hdrs2" && { echo "bogus leaked X-Accel (BAD)"; exit 1; } || echo "no X-Accel-Redirect OK"
 
 echo "SENDFILE TEST PASSED"

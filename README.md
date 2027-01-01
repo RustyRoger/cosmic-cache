@@ -232,7 +232,7 @@ removed on deactivation. For Nginx, add equivalent `location` rules (see FAQ in
 wp cosmic status                # settings + drop-in + cache state
 wp cosmic purge [<url> ...]     # purge all, or specific URLs (prefix/regex via filters)
 wp cosmic preload               # warm the cache (sitemap or site crawl)
-wp cosmic critical-css [--url=<url>] [--apply] [--force]  # heuristic critical-CSS draft (manual-only)
+wp cosmic critical-css [--page-url=<url>] [--apply] [--force]  # heuristic critical-CSS draft (manual-only)
 wp cosmic debug [on|off]        # enable/disable debug logging
 ```
 

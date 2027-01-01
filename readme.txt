@@ -109,6 +109,10 @@ from a persistent queue on the next tick.
 == Changelog ==
 
 = 1.2.0 =
+* CI/CD: integration covers sendfile and resolves Redis container dynamically;
+  releases wait for the full CI gate; wordpress.org deploy is opt-in via the
+  ENABLE_WPORG_DEPLOY variable; composer.lock is tracked; tests avoid
+  clean-checkout and SIGPIPE failures; critical-css uses --page-url.
 * Settings tabs group related fields in native fieldsets, the stale Critical
   CSS warning is a WordPress notice, and table columns adapt to mobile.
 * Admin notices use WordPress notice severities/classes (errors for blocking

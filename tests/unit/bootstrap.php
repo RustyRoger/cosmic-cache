@@ -17,6 +17,16 @@ if ( ! defined( 'ABSPATH' ) ) {
 	define( 'ABSPATH', sys_get_temp_dir() . '/cosmic-tests/' );
 }
 
+// Fresh CI runners start with an empty /tmp: create the shared test roots so
+// tests that write directly under ABSPATH/WP_CONTENT_DIR never depend on
+// leftovers from an earlier local run.
+foreach ( array( rtrim( ABSPATH, '/\\' ), WP_CONTENT_DIR ) as $cosmic_test_root ) {
+	if ( ! is_dir( $cosmic_test_root ) ) {
+		@mkdir( $cosmic_test_root, 0777, true );
+	}
+}
+unset( $cosmic_test_root );
+
 if ( ! function_exists( 'home_url' ) ) {
 	function home_url( $path = '', $scheme = null ) {
 		return 'https://example.com' . ltrim( (string) $path, '/' );

@@ -35,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **CI/CD workflow hardening**: integration tests resolve the Redis container
+  dynamically (Docker Compose names) and include `sendfile.sh`; release ships
+  only after the full CI gate; wordpress.org deploy/assets are opt-in via the
+  `ENABLE_WPORG_DEPLOY` repository variable; `composer.lock` is tracked; unit
+  test bootstrap creates its temp roots so clean CI checkouts pass; integration
+  scripts avoid SIGPIPE from `grep -q` under `pipefail`; `wp cosmic
+  critical-css` uses `--page-url` to avoid colliding with WP-CLI's global
+  `--url`.
 - **Admin layout, grouping and stale warning visibility** (UI-L4, UI-L5,
   UI-L6): settings tabs group related controls in native `<fieldset>`/
   `<legend>` sections with shorter delivery help text, the Tools tab no
