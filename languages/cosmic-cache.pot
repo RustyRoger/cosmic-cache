@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Cosmic Cache 1.2.0\n"
-"POT-Creation-Date: 2027-01-01 19:23+0000\n"
+"POT-Creation-Date: 2027-01-01 19:30+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -33,7 +33,7 @@ msgstr ""
 msgid "APCu"
 msgstr ""
 
-#: views/object-cache.php:47
+#: views/object-cache.php:55
 msgid "Active drop-in:"
 msgstr ""
 
@@ -41,11 +41,15 @@ msgstr ""
 msgid "Add defer to eligible external scripts when it cannot change execution order. JSON-LD/JSON scripts are never touched."
 msgstr ""
 
-#: views/page-cache.php:41
+#: views/optimization.php:96
+msgid "Additional optimizations"
+msgstr ""
+
+#: views/page-cache.php:53
 msgid "Admin bar clear button"
 msgstr ""
 
-#: views/page-cache.php:24
+#: views/page-cache.php:32
 msgid "Also store a .gz copy, served to clients advertising gzip. Roughly doubles disk usage; falls back to plain HTML."
 msgstr ""
 
@@ -57,7 +61,11 @@ msgstr ""
 msgid "Apply it only after verifying the page renders without a flash of unstyled content."
 msgstr ""
 
-#: views/object-cache.php:53
+#: views/optimization.php:18
+msgid "Asset optimization"
+msgstr ""
+
+#: views/object-cache.php:61
 msgid "Available:"
 msgstr ""
 
@@ -65,15 +73,15 @@ msgstr ""
 msgid "Backend"
 msgstr ""
 
-#: views/page-cache.php:29
+#: views/page-cache.php:37
 msgid "Body delivery"
 msgstr ""
 
-#: views/page-cache.php:19
+#: views/page-cache.php:23
 msgid "Bypass query params"
 msgstr ""
 
-#: views/page-cache.php:21
+#: views/page-cache.php:25
 msgid "Bypass user agents"
 msgstr ""
 
@@ -89,8 +97,20 @@ msgstr ""
 msgid "CDN excludes"
 msgstr ""
 
+#: views/cdn.php:18
+msgid "CDN rewrite"
+msgstr ""
+
+#: views/tools.php:23
+msgid "Cache actions"
+msgstr ""
+
 #: views/page-cache.php:17
 msgid "Cache for logged-in users"
+msgstr ""
+
+#: views/page-cache.php:20
+msgid "Cache keys and exclusions"
 msgstr ""
 
 #: views/page-cache.php:15
@@ -111,6 +131,10 @@ msgstr[1] ""
 msgid "Caches pages for logged-in users and varies on the auth cookie. Off by default — enabling it means a cached copy per logged-in user."
 msgstr ""
 
+#: views/page-cache.php:12
+msgid "Caching behavior"
+msgstr ""
+
 #: src/Cache/Purger.php:135
 msgid "Clear cache"
 msgstr ""
@@ -123,11 +147,15 @@ msgstr ""
 msgid "Combine JS"
 msgstr ""
 
-#: views/field-helpers.php:127
+#: views/page-cache.php:30
+msgid "Compression and delivery"
+msgstr ""
+
+#: views/field-helpers.php:148
 msgid "Configured — the password is read from %s in wp-config.php or the environment and is never displayed."
 msgstr ""
 
-#: views/object-cache.php:36
+#: views/object-cache.php:40
 msgid "Connect and read timeout in seconds (default 0.2, range 0.05–10). Keep it low so a stalled Redis never blocks PHP."
 msgstr ""
 
@@ -235,7 +263,7 @@ msgstr ""
 msgid "Crawl the sitemap (or homepage + links) and rebuild every page so visitors never hit a cold miss."
 msgstr ""
 
-#: views/optimization.php:25
+#: views/optimization.php:26 views/optimization.php:29
 msgid "Critical CSS"
 msgstr ""
 
@@ -243,7 +271,7 @@ msgstr ""
 msgid "Critical CSS applied (previous snippet kept for revert)."
 msgstr ""
 
-#: views/optimization.php:26
+#: views/optimization.php:30
 msgid "Critical CSS excludes"
 msgstr ""
 
@@ -263,11 +291,11 @@ msgstr ""
 msgid "Critical CSS reverted to the previous snippet."
 msgstr ""
 
-#: views/optimization.php:50
+#: views/optimization.php:54
 msgid "Critical CSS status"
 msgstr ""
 
-#: views/optimization.php:99
+#: views/optimization.php:109
 msgid "DNS prefetch hosts"
 msgstr ""
 
@@ -283,7 +311,7 @@ msgstr ""
 msgid "Debug logging is on. Disable it with \"wp cosmic debug off\" or by removing the COSMIC_CACHE_DEBUG constant."
 msgstr ""
 
-#: views/object-cache.php:34
+#: views/object-cache.php:38
 msgid "Default 6379. Only used when Backend is redis."
 msgstr ""
 
@@ -291,7 +319,7 @@ msgstr ""
 msgid "Defer JavaScript"
 msgstr ""
 
-#: views/optimization.php:98
+#: views/optimization.php:108
 msgid "Defer excludes"
 msgstr ""
 
@@ -335,7 +363,7 @@ msgstr ""
 msgid "Draft waiting for review: %1$d rules kept, %2$d dropped, %3$d bytes, generated %4$s."
 msgstr ""
 
-#: views/page-cache.php:26
+#: views/page-cache.php:34
 msgid "Emit HTTP caching headers"
 msgstr ""
 
@@ -351,23 +379,27 @@ msgstr ""
 msgid "Enable the page cache to use Preload."
 msgstr ""
 
-#: views/optimization.php:96
+#: views/optimization.php:106
 msgid "Exclude CSS"
 msgstr ""
 
-#: views/optimization.php:97
+#: views/optimization.php:107
 msgid "Exclude JS"
 msgstr ""
 
-#: views/page-cache.php:22
+#: views/page-cache.php:26
 msgid "Exclude URLs"
 msgstr ""
 
-#: views/page-cache.php:23
+#: views/page-cache.php:27
 msgid "Exclude by cookie"
 msgstr ""
 
-#: views/optimization.php:24
+#: views/optimization.php:104
+msgid "Exclusions and prefetch"
+msgstr ""
+
+#: views/optimization.php:28
 msgid "Experimental. Inline your above-the-fold CSS and load remaining stylesheets asynchronously (non-render-blocking). Can cause FOUC — test on staging."
 msgstr ""
 
@@ -375,11 +407,11 @@ msgstr ""
 msgid "Experimental:"
 msgstr ""
 
-#: views/optimization.php:73
+#: views/optimization.php:77
 msgid "Generate critical CSS"
 msgstr ""
 
-#: views/optimization.php:77
+#: views/optimization.php:81
 msgid "Generate from homepage"
 msgstr ""
 
@@ -391,31 +423,35 @@ msgstr ""
 msgid "Generating — this may take several seconds…"
 msgstr ""
 
-#: views/optimization.php:81
+#: views/optimization.php:85
 msgid "Generation needs the PHP DOM extension (ext-dom), which is not available on this server. Paste the snippet manually above."
 msgstr ""
 
-#: views/optimization.php:79
+#: views/optimization.php:83
 msgid "Heuristic, no browser needed: analyzes the homepage stylesheets and saves a draft for review below. Nothing is applied automatically. For more URLs use wp cosmic critical-css."
 msgstr ""
 
-#: views/optimization.php:99
+#: views/optimization.php:109
 msgid "Hosts to preconnect/dns-prefetch. One per line."
+msgstr ""
+
+#: views/page-cache.php:38
+msgid "How cached files are delivered: PHP streams the file (works everywhere); X-Sendfile and X-Accel-Redirect let the web server send it directly (module/location required — see the FAQ). Unknown values fall back to PHP."
 msgstr ""
 
 #: views/page-cache.php:15
 msgid "How long a cached page stays fresh. After expiry the file is deleted and rebuilt on the next visit. 0 = keep until purged."
 msgstr ""
 
-#: views/page-cache.php:44
+#: views/page-cache.php:56
 msgid "How often the preload runs. Minimum 60 seconds."
 msgstr ""
 
-#: views/page-cache.php:23
+#: views/page-cache.php:27
 msgid "If a listed cookie is present, the request bypasses the cache. Defaults are always included."
 msgstr ""
 
-#: views/optimization.php:24
+#: views/optimization.php:28
 msgid "Inline critical CSS"
 msgstr ""
 
@@ -423,27 +459,35 @@ msgstr ""
 msgid "Invalid nonce."
 msgstr ""
 
-#: views/page-cache.php:39
+#: views/page-cache.php:51
 msgid "Invalidate a post when its comments change."
 msgstr ""
 
-#: views/page-cache.php:40
+#: views/page-cache.php:52
 msgid "Invalidate archives when terms change."
 msgstr ""
 
-#: views/page-cache.php:38
+#: views/page-cache.php:50
 msgid "Invalidate related pages when posts are saved, trashed or unpublished."
 msgstr ""
 
-#: views/object-cache.php:43
+#: views/page-cache.php:48
+msgid "Invalidation and preload"
+msgstr ""
+
+#: views/object-cache.php:49
+msgid "Key naming"
+msgstr ""
+
+#: views/object-cache.php:51
 msgid "Key prefix override"
 msgstr ""
 
-#: views/optimization.php:93
+#: views/optimization.php:99
 msgid "Lazy-load iframes"
 msgstr ""
 
-#: views/optimization.php:92
+#: views/optimization.php:98
 msgid "Lazy-load images"
 msgstr ""
 
@@ -451,7 +495,7 @@ msgstr ""
 msgid "Lazy-loading, query-string stripping, and the CDN rewrite are marked experimental and are off by default. Test each on a staging copy before enabling in production."
 msgstr ""
 
-#: views/page-cache.php:43
+#: views/page-cache.php:55
 msgid "Leave empty to crawl the homepage and its links instead (bounded crawl, depth 2)."
 msgstr ""
 
@@ -475,7 +519,7 @@ msgstr ""
 msgid "Network error. Check your connection and try again."
 msgstr ""
 
-#: views/page-cache.php:22
+#: views/page-cache.php:26
 msgid "Never cache these. Plain paths (/cart), wildcards (/cart*) or delimited regex patterns (~^/checkout/.+~). One per line."
 msgstr ""
 
@@ -507,7 +551,7 @@ msgstr ""
 msgid "Not allowed."
 msgstr ""
 
-#: views/field-helpers.php:133
+#: views/field-helpers.php:154
 msgid "Not configured — define %s in wp-config.php or the environment to authenticate Redis."
 msgstr ""
 
@@ -515,11 +559,15 @@ msgstr ""
 msgid "Object Cache"
 msgstr ""
 
+#: views/object-cache.php:20
+msgid "Object cache"
+msgstr ""
+
 #: src/Optimization/CriticalGenerator.php:98
 msgid "Only the first %d URLs were analyzed."
 msgstr ""
 
-#: views/page-cache.php:20
+#: views/page-cache.php:24
 msgid "Only these params participate in the cache key; all others are ignored, so /?s=abc and / share one cache entry. Defaults are always included."
 msgstr ""
 
@@ -527,19 +575,15 @@ msgstr ""
 msgid "Optimization"
 msgstr ""
 
-#: views/object-cache.php:35
+#: views/object-cache.php:39
 msgid "Optional database index (default 0). Can be overridden by COSMIC_CACHE_REDIS_DATABASE in wp-config.php. Only used when Backend is redis."
 msgstr ""
 
-#: views/object-cache.php:43
+#: views/object-cache.php:51
 msgid "Optional. Defaults to a versioned prefix derived from the database name and table prefix to keep keys unique per site."
 msgstr ""
 
-#: views/page-cache.php:30
-msgid "PHP (universal) streams the file through PHP. X-Sendfile (Apache mod_xsendfile) and X-Accel-Redirect (Nginx) let the web server send the cached file from disk with zero copy — the drop-in still computes the cache key, expiry and encoding, then hands the bytes to the server. The matching module/location must be installed (readme FAQ): otherwise the response has an empty body. Unknown values and paths outside the cache root fall back to PHP (readfile)."
-msgstr ""
-
-#: views/page-cache.php:32
+#: views/page-cache.php:40
 msgid "PHP (universal, default)"
 msgstr ""
 
@@ -547,7 +591,7 @@ msgstr ""
 msgid "Page Cache"
 msgstr ""
 
-#: views/optimization.php:25
+#: views/optimization.php:29
 msgid "Paste the above-the-fold CSS here — the rules a browser needs before first paint. Everything outside it loads after. Empty disables the feature."
 msgstr ""
 
@@ -555,23 +599,23 @@ msgstr ""
 msgid "Paths or extensions never rewritten, e.g. /uploads/ or .svg. One per line."
 msgstr ""
 
-#: views/optimization.php:96
+#: views/optimization.php:106
 msgid "Patterns skipped by all CSS processing. One per line."
 msgstr ""
 
-#: views/optimization.php:97
+#: views/optimization.php:107
 msgid "Patterns skipped by all JS processing. One per line."
 msgstr ""
 
-#: views/optimization.php:63
+#: views/optimization.php:69
 msgid "Possibly stale — regenerate after the theme/plugin change."
 msgstr ""
 
-#: views/page-cache.php:25
+#: views/page-cache.php:33
 msgid "Precompress brotli"
 msgstr ""
 
-#: views/page-cache.php:24
+#: views/page-cache.php:32
 msgid "Precompress gzip"
 msgstr ""
 
@@ -583,7 +627,7 @@ msgstr ""
 msgid "Preload batch finished: %1$s requested, %2$s cached. %3$s URLs queued for background processing."
 msgstr ""
 
-#: views/page-cache.php:42
+#: views/page-cache.php:54
 msgid "Preload cache"
 msgstr ""
 
@@ -603,7 +647,7 @@ msgstr ""
 msgid "Preload found no eligible URLs to crawl."
 msgstr ""
 
-#: views/page-cache.php:44
+#: views/page-cache.php:56
 msgid "Preload interval (seconds)"
 msgstr ""
 
@@ -611,7 +655,7 @@ msgstr ""
 msgid "Preload now"
 msgstr ""
 
-#: views/page-cache.php:43
+#: views/page-cache.php:55
 msgid "Preload sitemap URL"
 msgstr ""
 
@@ -653,15 +697,15 @@ msgstr ""
 msgid "Purge cache"
 msgstr ""
 
-#: views/page-cache.php:39
+#: views/page-cache.php:51
 msgid "Purge on comments"
 msgstr ""
 
-#: views/page-cache.php:38
+#: views/page-cache.php:50
 msgid "Purge on post changes"
 msgstr ""
 
-#: views/page-cache.php:40
+#: views/page-cache.php:52
 msgid "Purge on term changes"
 msgstr ""
 
@@ -669,7 +713,7 @@ msgstr ""
 msgid "Purge the entire cache? Visitors will hit a cold cache."
 msgstr ""
 
-#: views/object-cache.php:40
+#: views/object-cache.php:44
 msgid "Read from the COSMIC_CACHE_REDIS_PASSWORD constant or environment variable in wp-config.php (never stored in plugin settings). Use COSMIC_CACHE_REDIS_USERNAME for ACL users, COSMIC_CACHE_REDIS_TLS for TLS, and COSMIC_CACHE_REDIS_DATABASE to override the database index."
 msgstr ""
 
@@ -678,22 +722,26 @@ msgid "Redis (ext-redis)"
 msgstr ""
 
 #: views/object-cache.php:35
-msgid "Redis database"
-msgstr ""
-
-#: views/object-cache.php:33
-msgid "Redis host"
+msgid "Redis connection"
 msgstr ""
 
 #: views/object-cache.php:39
+msgid "Redis database"
+msgstr ""
+
+#: views/object-cache.php:37
+msgid "Redis host"
+msgstr ""
+
+#: views/object-cache.php:43
 msgid "Redis password"
 msgstr ""
 
-#: views/object-cache.php:34
+#: views/object-cache.php:38
 msgid "Redis port"
 msgstr ""
 
-#: views/object-cache.php:36
+#: views/object-cache.php:40
 msgid "Redis timeout (s)"
 msgstr ""
 
@@ -701,11 +749,11 @@ msgstr ""
 msgid "Remove a specific page from the cache. One URL per line."
 msgstr ""
 
-#: views/optimization.php:94
+#: views/optimization.php:100
 msgid "Remove emoji script"
 msgstr ""
 
-#: views/optimization.php:95
+#: views/optimization.php:101
 msgid "Remove query strings"
 msgstr ""
 
@@ -717,7 +765,7 @@ msgstr ""
 msgid "Request failed."
 msgstr ""
 
-#: views/page-cache.php:21
+#: views/page-cache.php:25
 msgid "Requests from these user agents are never cached and never served from cache. One regex or wildcard pattern per line."
 msgstr ""
 
@@ -729,11 +777,11 @@ msgstr ""
 msgid "Revert to the previous critical CSS snippet? The current snippet will be replaced."
 msgstr ""
 
-#: views/optimization.php:98
+#: views/optimization.php:108
 msgid "Script handles or patterns never deferred. One per line."
 msgstr ""
 
-#: views/page-cache.php:26
+#: views/page-cache.php:34
 msgid "Send Cache-Control, ETag and Last-Modified on cache hits so browsers and CDNs can cache too."
 msgstr ""
 
@@ -741,7 +789,7 @@ msgstr ""
 msgid "Serves a distinct cached page to mobile visitors. Off by default: mobile visitors get the desktop page."
 msgstr ""
 
-#: views/page-cache.php:41
+#: views/page-cache.php:53
 msgid "Shows a “Clear cache” button in the toolbar."
 msgstr ""
 
@@ -765,7 +813,7 @@ msgstr ""
 msgid "Skipped stylesheet %s: content could not be read."
 msgstr ""
 
-#: views/optimization.php:56
+#: views/optimization.php:60
 msgid "Snippet %1$s (%2$d bytes), recorded %3$s for %4$s."
 msgstr ""
 
@@ -773,11 +821,11 @@ msgstr ""
 msgid "Some patterns in %1$s are not valid regular expressions and will never match: %2$s"
 msgstr ""
 
-#: views/page-cache.php:25
+#: views/page-cache.php:33
 msgid "Store .br variants when brotli_compress() is available. Stronger compression than gzip, at a small CPU cost on save."
 msgstr ""
 
-#: views/optimization.php:95
+#: views/optimization.php:101
 msgid "Strip ?ver= from static asset URLs — may hurt fully-pre-rendered asset matching. Experimental."
 msgstr ""
 
@@ -785,7 +833,7 @@ msgstr ""
 msgid "Strip plain comments and collapse whitespace between tags to a single space. Off by default; never touches text-node or attribute whitespace."
 msgstr ""
 
-#: views/optimization.php:94
+#: views/optimization.php:100
 msgid "Strip the WordPress emoji script and style — a small loading win on desktop sites."
 msgstr ""
 
@@ -797,15 +845,15 @@ msgstr ""
 msgid "Stylesheet %1$s uses unsupported at-rule(s) (%2$s); those rules were not analyzed."
 msgstr ""
 
-#: views/optimization.php:26
+#: views/optimization.php:30
 msgid "Stylesheets never loaded asynchronously (kept render-blocking). One per line."
 msgstr ""
 
-#: views/optimization.php:93
+#: views/optimization.php:99
 msgid "Swap iframes to a placeholder until they scroll into view. Experimental."
 msgstr ""
 
-#: views/optimization.php:92
+#: views/optimization.php:98
 msgid "Swap images to a placeholder until they scroll into view — smaller initial HTML, images load on demand. Experimental."
 msgstr ""
 
@@ -817,7 +865,7 @@ msgstr ""
 msgid "The CDN rewrite is experimental and off by default. Only asset links (stylesheets, scripts, images, icons, preload) are rewritten; canonical, RSS, and wp-json links keep the origin URL."
 msgstr ""
 
-#: views/object-cache.php:33
+#: views/object-cache.php:37
 msgid "The Redis server address. Use 127.0.0.1 for a local Redis. Only used when Backend is redis."
 msgstr ""
 
@@ -833,11 +881,11 @@ msgstr ""
 msgid "The preload sitemap URL must be a valid absolute http(s) URL. The previous value was kept."
 msgstr ""
 
-#: views/tools.php:18
+#: views/tools.php:20
 msgid "These tools need JavaScript. If JavaScript is disabled, use WP-CLI instead: wp cosmic purge, wp cosmic preload and wp cosmic debug on."
 msgstr ""
 
-#: src/Admin/SettingsPage.php:32 views/tools.php:21
+#: src/Admin/SettingsPage.php:32
 msgid "Tools"
 msgstr ""
 
@@ -845,11 +893,11 @@ msgstr ""
 msgid "Unexpected server response. Reload the page and try again."
 msgstr ""
 
-#: views/page-cache.php:18
+#: views/page-cache.php:22
 msgid "Vary on cookies"
 msgstr ""
 
-#: views/page-cache.php:42
+#: views/page-cache.php:54
 msgid "Warm the cache on a schedule so the first visitor never pays for a miss."
 msgstr ""
 
@@ -857,7 +905,7 @@ msgstr ""
 msgid "Warnings:"
 msgstr ""
 
-#: views/page-cache.php:20
+#: views/page-cache.php:24
 msgid "Whitelisted query params"
 msgstr ""
 
@@ -865,11 +913,11 @@ msgstr ""
 msgid "Working…"
 msgstr ""
 
-#: views/page-cache.php:34
+#: views/page-cache.php:42
 msgid "X-Accel-Redirect (Nginx internal)"
 msgstr ""
 
-#: views/page-cache.php:33
+#: views/page-cache.php:41
 msgid "X-Sendfile (Apache mod_xsendfile)"
 msgstr ""
 
@@ -885,11 +933,11 @@ msgstr ""
 msgid "Your theme or plugins changed — the pasted Critical CSS may be stale (suboptimal paint, no breakage). <a href=\"%s\">Regenerate it in the Optimization tab</a>, then save to clear this notice."
 msgstr ""
 
-#: views/optimization.php:38
+#: views/optimization.php:42
 msgid "before this tracking existed — re-save to record it"
 msgstr ""
 
-#: views/page-cache.php:18
+#: views/page-cache.php:22
 msgid "e.g. currency, store_id. Presence of a listed cookie gives those visitors their own cache entries."
 msgstr ""
 
@@ -897,7 +945,7 @@ msgstr ""
 msgid "e.g. https://cdn.example.com — rewrites local asset URLs to this host. Supports scheme-relative // URLs. Leave empty to disable."
 msgstr ""
 
-#: views/page-cache.php:19
+#: views/page-cache.php:23
 msgid "e.g. nocache, preview. These query params force a full cache bypass."
 msgstr ""
 
@@ -905,7 +953,7 @@ msgstr ""
 msgid "just now"
 msgstr ""
 
-#: views/object-cache.php:54
+#: views/object-cache.php:62
 msgid "none"
 msgstr ""
 
@@ -913,7 +961,7 @@ msgstr ""
 msgid "redis works locally or over TCP; apcu is a per-process in-memory cache best for single-server PHP-FPM."
 msgstr ""
 
-#: views/optimization.php:46
+#: views/optimization.php:50
 msgid "unknown theme"
 msgstr ""
 

@@ -3,7 +3,34 @@
 }
 
 .cosmic-cache-wrap .form-table th {
-	width: 240px;
+	width: 200px;
+}
+
+.cosmic-cache-wrap .cosmic-field-group {
+	border: 0;
+	margin: 0 0 1.5em;
+	padding: 0;
+	min-width: 0;
+}
+
+.cosmic-cache-wrap .cosmic-field-group-legend {
+	font-size: 1.05em;
+	font-weight: 600;
+	margin-bottom: 0.5em;
+	padding: 0;
+}
+
+@media screen and (max-width: 782px) {
+	.cosmic-cache-wrap .form-table th {
+		width: auto;
+		display: block;
+		padding-bottom: 0;
+	}
+
+	.cosmic-cache-wrap .form-table td {
+		display: block;
+		padding-left: 0;
+	}
 }
 
 /* Live region stays in the accessibility tree even while empty (UI-M1).

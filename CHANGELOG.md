@@ -35,6 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Admin layout, grouping and stale warning visibility** (UI-L4, UI-L5,
+  UI-L6): settings tabs group related controls in native `<fieldset>`/
+  `<legend>` sections with shorter delivery help text, the Tools tab no
+  longer repeats a "Tools" h2, the stale Critical CSS warning renders as an
+  inline WordPress `notice-warning`, and the settings table column width is
+  responsive below 782px instead of a fixed 240px.
 - **Admin notices and feedback design system** (UI-M7, UI-M8): AJAX/tool
   results reuse WordPress `notice-*` classes and dashicons instead of
   hardcoded hex colors, so contrast follows the admin color scheme and

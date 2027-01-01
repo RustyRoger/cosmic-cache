@@ -15,12 +15,16 @@ require __DIR__ . '/field-helpers.php';
 		<?php esc_html_e( 'Lazy-loading, query-string stripping, and the CDN rewrite are marked experimental and are off by default. Test each on a staging copy before enabling in production.', 'cosmic-cache' ); ?>
 	</p>
 </div>
-<table class="form-table" role="presentation">
+<?php cosmic_field_group_start( __( 'Asset optimization', 'cosmic-cache' ) ); ?>
 	<?php
 	cosmic_field_checkbox( 'minify_html', __( 'Minify HTML', 'cosmic-cache' ), __( 'Strip plain comments and collapse whitespace between tags to a single space. Off by default; never touches text-node or attribute whitespace.', 'cosmic-cache' ), $settings );
 	cosmic_field_checkbox( 'combine_css', __( 'Combine CSS', 'cosmic-cache' ), __( 'Merge same-directory stylesheets into one cached file — fewer requests, but can break order-dependent rules. Test on staging.', 'cosmic-cache' ), $settings );
 	cosmic_field_checkbox( 'combine_js', __( 'Combine JS', 'cosmic-cache' ), __( 'Merge same-directory local scripts into one cached file. Test on staging — execution order can break inline dependencies.', 'cosmic-cache' ), $settings );
 	cosmic_field_checkbox( 'defer_js', __( 'Defer JavaScript', 'cosmic-cache' ), __( 'Add defer to eligible external scripts when it cannot change execution order. JSON-LD/JSON scripts are never touched.', 'cosmic-cache' ), $settings );
+	?>
+</table></fieldset>
+<?php cosmic_field_group_start( __( 'Critical CSS', 'cosmic-cache' ) ); ?>
+	<?php
 	cosmic_field_checkbox( 'critical_css_enabled', __( 'Inline critical CSS', 'cosmic-cache' ), __( 'Experimental. Inline your above-the-fold CSS and load remaining stylesheets asynchronously (non-render-blocking). Can cause FOUC — test on staging.', 'cosmic-cache' ), $settings );
 	cosmic_field_textarea( 'critical_css', __( 'Critical CSS', 'cosmic-cache' ), __( 'Paste the above-the-fold CSS here — the rules a browser needs before first paint. Everything outside it loads after. Empty disables the feature.', 'cosmic-cache' ), $settings );
 	cosmic_field_textarea_list( 'critical_css_exclude', __( 'Critical CSS excludes', 'cosmic-cache' ), __( 'Stylesheets never loaded asynchronously (kept render-blocking). One per line.', 'cosmic-cache' ), $settings );
@@ -59,11 +63,11 @@ require __DIR__ . '/field-helpers.php';
 						$critical_when,
 						$critical_src
 					) );
-					if ( $critical_stale ) {
-						echo ' <strong>' . esc_html__( 'Possibly stale — regenerate after the theme/plugin change.', 'cosmic-cache' ) . '</strong>';
-					}
 					?>
 				</p>
+				<?php if ( $critical_stale ) : ?>
+					<div class="notice notice-warning inline"><p><?php esc_html_e( 'Possibly stale — regenerate after the theme/plugin change.', 'cosmic-cache' ); ?></p></div>
+				<?php endif; ?>
 			</td>
 		</tr>
 		<?php
@@ -88,14 +92,20 @@ require __DIR__ . '/field-helpers.php';
 			</div>
 		</td>
 	</tr>
+</table></fieldset>
+<?php cosmic_field_group_start( __( 'Additional optimizations', 'cosmic-cache' ) ); ?>
 	<?php
 	cosmic_field_checkbox( 'lazyload', __( 'Lazy-load images', 'cosmic-cache' ), __( 'Swap images to a placeholder until they scroll into view — smaller initial HTML, images load on demand. Experimental.', 'cosmic-cache' ), $settings );
 	cosmic_field_checkbox( 'lazyload_iframes', __( 'Lazy-load iframes', 'cosmic-cache' ), __( 'Swap iframes to a placeholder until they scroll into view. Experimental.', 'cosmic-cache' ), $settings );
 	cosmic_field_checkbox( 'remove_emoji', __( 'Remove emoji script', 'cosmic-cache' ), __( 'Strip the WordPress emoji script and style — a small loading win on desktop sites.', 'cosmic-cache' ), $settings );
 	cosmic_field_checkbox( 'remove_query_strings', __( 'Remove query strings', 'cosmic-cache' ), __( 'Strip ?ver= from static asset URLs — may hurt fully-pre-rendered asset matching. Experimental.', 'cosmic-cache' ), $settings );
+	?>
+</table></fieldset>
+<?php cosmic_field_group_start( __( 'Exclusions and prefetch', 'cosmic-cache' ) ); ?>
+	<?php
 	cosmic_field_textarea_list( 'exclude_css', __( 'Exclude CSS', 'cosmic-cache' ), __( 'Patterns skipped by all CSS processing. One per line.', 'cosmic-cache' ), $settings );
 	cosmic_field_textarea_list( 'exclude_js', __( 'Exclude JS', 'cosmic-cache' ), __( 'Patterns skipped by all JS processing. One per line.', 'cosmic-cache' ), $settings );
 	cosmic_field_textarea_list( 'defer_exclude', __( 'Defer excludes', 'cosmic-cache' ), __( 'Script handles or patterns never deferred. One per line.', 'cosmic-cache' ), $settings );
 	cosmic_field_textarea_list( 'dns_prefetch', __( 'DNS prefetch hosts', 'cosmic-cache' ), __( 'Hosts to preconnect/dns-prefetch. One per line.', 'cosmic-cache' ), $settings );
 	?>
-</table>
+</table></fieldset>

@@ -109,6 +109,8 @@ from a persistent queue on the next tick.
 == Changelog ==
 
 = 1.2.0 =
+* Settings tabs group related fields in native fieldsets, the stale Critical
+  CSS warning is a WordPress notice, and table columns adapt to mobile.
 * Admin notices use WordPress notice severities/classes (errors for blocking
   issues, warnings for risks), a translatable prefix and deduplication.
 * Tab labels and admin JavaScript strings are extracted/translated; field

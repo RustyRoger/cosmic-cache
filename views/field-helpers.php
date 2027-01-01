@@ -65,6 +65,27 @@ if ( ! function_exists( 'cosmic_field_checkbox' ) ) :
 	}
 
 	/**
+	 * Open a native fieldset + legend wrapping a group of related rows,
+	 * followed by its own table (UI-L4).
+	 *
+	 * @param string $legend Already-localized group label.
+	 * @return void
+	 */
+	function cosmic_field_group_start( string $legend ): void {
+		echo '<fieldset class="cosmic-field-group"><legend class="cosmic-field-group-legend">'
+			. esc_html( $legend ) . '</legend><table class="form-table" role="presentation">';
+	}
+
+	/**
+	 * Close the fieldset opened by cosmic_field_group_start().
+	 *
+	 * @return void
+	 */
+	function cosmic_field_group_end(): void {
+		echo '</table></fieldset>';
+	}
+
+	/**
 	 * @param string $key
 	 * @param string $label
 	 * @param string $description

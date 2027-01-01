@@ -278,25 +278,6 @@ msgid "Body delivery"
 msgstr "Invio del corpo"
 
 #: views/page-cache.php
-#, fuzzy
-msgid ""
-"PHP (universal) streams the file through PHP. X-Sendfile (Apache "
-"mod_xsendfile) and X-Accel-Redirect (Nginx) let the web server send the "
-"cached file from disk with zero copy — the drop-in still computes the cache "
-"key, expiry and encoding, then hands the bytes to the server. The matching "
-"module/location must be installed (readme FAQ): otherwise the response has "
-"an empty body. Unknown values and paths outside the cache root fall back to "
-"PHP (readfile)."
-msgstr ""
-"PHP (universale) trasmette il file tramite PHP. X-Sendfile (Apache "
-"mod_xsendfile) e X-Accel-Redirect (Nginx) lasciano che il web server invii "
-"il file in cache da disco con zero copy — la drop-in continua a calcolare la "
-"chiave, la scadenza e l'encoding, poi consegna i byte al server. Il "
-"modulo/location corrispondente deve essere installato (FAQ nel readme): "
-"altrimenti la risposta ha un body vuoto. Valori sconosciuti e percorsi "
-"fuori dalla cache root ripiegano su PHP (readfile)."
-
-#: views/page-cache.php
 msgid "PHP (universal, default)"
 msgstr "PHP (universale, predefinito)"
 
@@ -1041,3 +1022,44 @@ msgstr "Cache pagine"
 
 msgid "Cosmic Cache:"
 msgstr "Cosmic Cache:"
+
+
+msgid "Additional optimizations"
+msgstr "Ottimizzazioni aggiuntive"
+
+msgid "Asset optimization"
+msgstr "Ottimizzazione degli asset"
+
+msgid "CDN rewrite"
+msgstr "Riscrittura CDN"
+
+msgid "Cache actions"
+msgstr "Azioni sulla cache"
+
+msgid "Cache keys and exclusions"
+msgstr "Chiavi di cache ed esclusioni"
+
+msgid "Caching behavior"
+msgstr "Comportamento della cache"
+
+msgid "Compression and delivery"
+msgstr "Compressione e distribuzione"
+
+msgid "Exclusions and prefetch"
+msgstr "Esclusioni e prefetch"
+
+msgid "How cached files are delivered: PHP streams the file (works everywhere); X-Sendfile and X-Accel-Redirect let the web server send it directly (module/location required — see the FAQ). Unknown values fall back to PHP."
+msgstr "Come vengono distribuiti i file in cache: PHP invia il file (funziona ovunque); X-Sendfile e X-Accel-Redirect lasciano che sia il web server a inviarlo direttamente (modulo/location richiesti — vedi le FAQ). I valori sconosciuti tornano a PHP."
+
+msgid "Invalidation and preload"
+msgstr "Invalidazione e preload"
+
+msgid "Key naming"
+msgstr "Nome delle chiavi"
+
+msgid "Object cache"
+msgstr "Cache oggetti"
+
+msgid "Redis connection"
+msgstr "Connessione Redis"
+

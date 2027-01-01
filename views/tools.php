@@ -11,6 +11,8 @@ $debug_file      = \CosmicCache\Config::cacheDir() . '/' . \CosmicCache\Config::
 $cache_enabled   = ! empty( $settings['enabled'] );
 $preload_blocked = \CosmicCache\Cache\Preloader::bypass_user_agent_patterns( $settings );
 
+require __DIR__ . '/field-helpers.php';
+
 ?>
 <div class="cosmic-tool-result" role="status" aria-live="polite" aria-atomic="true"></div>
 <noscript>
@@ -18,9 +20,7 @@ $preload_blocked = \CosmicCache\Cache\Preloader::bypass_user_agent_patterns( $se
 		<p><?php esc_html_e( 'These tools need JavaScript. If JavaScript is disabled, use WP-CLI instead: wp cosmic purge, wp cosmic preload and wp cosmic debug on.', 'cosmic-cache' ); ?></p>
 	</div>
 </noscript>
-<h2><?php esc_html_e( 'Tools', 'cosmic-cache' ); ?></h2>
-
-<table class="form-table" role="presentation">
+<?php cosmic_field_group_start( __( 'Cache actions', 'cosmic-cache' ) ); ?>
 	<tr>
 		<th scope="row"><?php esc_html_e( 'Purge cache', 'cosmic-cache' ); ?></th>
 		<td>
@@ -63,7 +63,7 @@ $preload_blocked = \CosmicCache\Cache\Preloader::bypass_user_agent_patterns( $se
 			<?php endif; ?>
 		</td>
 	</tr>
-</table>
+</table></fieldset>
 
 <h2><?php esc_html_e( 'Debug log', 'cosmic-cache' ); ?></h2>
 <?php if ( $debug_active ) : ?>

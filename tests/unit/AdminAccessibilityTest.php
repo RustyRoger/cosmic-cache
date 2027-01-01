@@ -92,6 +92,68 @@ namespace CosmicCache\Tests {
 		/**
 		 * @runInSeparateProcess
 		 */
+		/**
+		 * @runInSeparateProcess
+		 */
+		public function test_settings_tabs_group_related_fields_in_native_fieldsets(): void {
+			$expected = array(
+				'page-cache'   => array( 'Caching behavior', 'Cache keys and exclusions', 'Compression and delivery', 'Invalidation and preload' ),
+				'optimization' => array( 'Asset optimization', 'Critical CSS', 'Additional optimizations', 'Exclusions and prefetch' ),
+				'cdn'          => array( 'CDN rewrite' ),
+				'object-cache' => array( 'Object cache', 'Redis connection', 'Key naming' ),
+				'tools'        => array( 'Cache actions' ),
+			);
+			foreach ( $expected as $tab => $legends ) {
+				$out = $this->render_view( $tab );
+				$this->assertSame( count( $legends ), substr_count( $out, '<fieldset class="cosmic-field-group">' ), "Unexpected group count in {$tab}" );
+				$this->assertSame( count( $legends ), substr_count( $out, '</fieldset>' ), "Unbalanced fieldsets in {$tab}" );
+				foreach ( $legends as $legend ) {
+					$this->assertStringContainsString( '<legend class="cosmic-field-group-legend">' . $legend . '</legend>', $out );
+				}
+			}
+		}
+
+		/**
+		 * @runInSeparateProcess
+		 */
+		public function test_tools_tab_removes_duplicate_h2_and_uses_section_heading(): void {
+			$out = $this->render_view( 'tools' );
+			$this->assertStringNotContainsString( '<h2>Tools</h2>', $out );
+			$this->assertStringContainsString( '<h2>Debug log</h2>', $out );
+		}
+
+		/**
+		 * @runInSeparateProcess
+		 */
+		public function test_stale_critical_css_renders_wordpress_warning_notice(): void {
+			$settings = array_merge(
+				Config::defaults(),
+				array(
+					'critical_css_enabled' => true,
+					'critical_css'         => 'body{color:#000}',
+				)
+			);
+			$GLOBALS['cosmic_test_options'] = array(
+				Config::OPTION_KEY                            => $settings,
+				\CosmicCache\Optimization\CriticalCSS::STALE_OPTION => time(),
+			);
+			ob_start();
+			include SettingsPage::view_for( 'optimization' );
+			$out = (string) ob_get_clean();
+
+			$this->assertStringContainsString( '<div class="notice notice-warning inline"><p>Possibly stale — regenerate after the theme/plugin change.</p></div>', $out );
+			$this->assertStringNotContainsString( '<strong>Possibly stale', $out );
+		}
+
+		public function test_admin_css_has_responsive_table_columns(): void {
+			$css = (string) file_get_contents( dirname( __DIR__, 2 ) . '/assets/admin.css' );
+			$this->assertStringNotContainsString( 'width: 240px', $css );
+			$this->assertStringContainsString( '@media screen and (max-width: 782px)', $css );
+		}
+
+		/**
+		 * @runInSeparateProcess
+		 */
 		public function test_settings_page_marks_active_tab_with_aria_current(): void {
 			$GLOBALS['cosmic_test_user_can'] = true;
 			$_GET['tab'] = 'cdn';
