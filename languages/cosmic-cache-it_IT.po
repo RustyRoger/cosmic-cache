@@ -1078,3 +1078,18 @@ msgstr "Precaricamento saltato: la cache della pagina è disabilitata."
 
 msgid "Preload skipped: these bypass user-agent patterns also match the preloader user agent (Cosmic Cache Preloader/1.0): %s. Adjust or remove them to let preload cache pages."
 msgstr "Precaricamento saltato: questi pattern di user-agent di bypass corrispondono anche allo user-agent del precaricatore (Cosmic Cache Preloader/1.0): %s. Modificali o rimuovili per consentire il precaricamento."
+
+msgid "Cache purged (%s file removed)."
+msgstr "Cache svuotata (%s file rimosso)."
+
+msgid "Purge the entire cache? Visitors will hit a cold cache."
+msgstr "Svuotare l'intera cache? I visitatori troveranno la cache fredda."
+
+msgid "The cache was not purged: the security check failed. Reload the page and try again."
+msgstr "La cache non è stata svuotata: il controllo di sicurezza non è riuscito. Ricarica la pagina e riprova."
+
+msgid "The cache was not purged: this action requires a POST request."
+msgstr "La cache non è stata svuotata: questa azione richiede una richiesta POST."
+
+msgid "You do not have permission to purge the cache."
+msgstr "Non hai i permessi per svuotare la cache."

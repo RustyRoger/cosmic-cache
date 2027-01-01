@@ -39,6 +39,17 @@ final class Notice {
 			$this->echo_warning( $this->message_for( (string) $notice ) );
 		}
 
+		// One-shot admin tool notice (e.g. admin-bar purge PRG result).
+		$tool_notice = get_transient( 'cosmic_cache_admin_notice' );
+		if ( is_array( $tool_notice ) && ! empty( $tool_notice['message'] ) ) {
+			delete_transient( 'cosmic_cache_admin_notice' );
+			if ( 'error' === ( $tool_notice['type'] ?? '' ) ) {
+				$this->echo_error( (string) $tool_notice['message'] );
+			} else {
+				$this->echo_success( (string) $tool_notice['message'] );
+			}
+		}
+
 		// PHP version. Runtime check: PHPStan knows the *analysis* PHP, not the
 		// WordPress host's — keep the guard for real-world installs.
 		if ( version_compare( PHP_VERSION, '8.0', '<' ) ) { // @phpstan-ignore if.alwaysFalse
@@ -172,5 +183,13 @@ final class Notice {
 	 */
 	private function echo_error( string $message ): void {
 		echo '<div class="notice notice-error is-dismissible"><p>Cosmic Cache: ' . wp_kses_post( $message ) . '</p></div>';
+	}
+
+	/**
+	 * @param string $message
+	 * @return void
+	 */
+	private function echo_success( string $message ): void {
+		echo '<div class="notice notice-success is-dismissible"><p>Cosmic Cache: ' . wp_kses_post( $message ) . '</p></div>';
 	}
 }

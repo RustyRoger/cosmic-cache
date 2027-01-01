@@ -109,6 +109,8 @@ from a persistent queue on the next tick.
 == Changelog ==
 
 = 1.2.0 =
+* Admin bar "Clear cache" is now a confirmed POST with redirect and one-shot
+  feedback notice; refreshing the page no longer purges again.
 * Admin Tools preload: explicit skip reasons (cache off, lock busy, bypass UA
   pattern matching the preloader), disabled button when the cache is off, and
   a bounded admin batch (10 URLs) with background drain for the rest.

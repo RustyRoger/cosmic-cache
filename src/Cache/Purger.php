@@ -100,6 +100,10 @@ final class Purger {
 	/**
 	 * Admin toolbar "Clear cache" button.
 	 *
+	 * The button is a POST form to admin-post.php: purging via GET meant a
+	 * refresh repeated the full cache wipe without feedback. The handler
+	 * redirects (PRG) with a one-shot notice instead (UI-H3, F-14).
+	 *
 	 * @return void
 	 */
 	public function register_admin_bar(): void {
@@ -107,37 +111,99 @@ final class Purger {
 			return;
 		}
 
-		add_action(
-			'admin_bar_menu',
-			static function ( $wp_admin_bar ) {
-				if ( ! current_user_can( 'manage_options' ) ) {
-					return;
-				}
-				$nonce = wp_create_nonce( 'cosmic_cache_admin' );
-				$wp_admin_bar->add_node(
-					array(
-						'id'     => 'cosmic-cache-clear',
-						'title'  => __( 'Clear cache', 'cosmic-cache' ),
-						'href'   => add_query_arg( array( 'cosmic_purge_all' => $nonce ), admin_url() ),
-						'meta'   => array( 'class' => 'cosmic-cache-clear' ),
-					)
-				);
-			},
-			80
+		add_action( 'admin_bar_menu', array( $this, 'render_admin_bar_node' ), 80 );
+		add_action( 'admin_post_cosmic_purge_all', array( $this, 'handle_admin_bar_purge' ) );
+	}
+
+	/**
+	 * Add the Clear cache node to the admin bar.
+	 *
+	 * @param mixed $wp_admin_bar Admin bar instance provided by WordPress.
+	 * @return void
+	 */
+	public function render_admin_bar_node( $wp_admin_bar ): void {
+		if ( ! current_user_can( 'manage_options' ) || ! is_object( $wp_admin_bar ) || ! method_exists( $wp_admin_bar, 'add_node' ) ) {
+			return;
+		}
+
+		$action_url = admin_url( 'admin-post.php' );
+		$confirm    = __( 'Purge the entire cache? Visitors will hit a cold cache.', 'cosmic-cache' );
+		$title      = '<form method="post" action="' . esc_url( $action_url ) . '" class="cosmic-cache-clear-form" onsubmit="return window.confirm(' . esc_attr( wp_json_encode( $confirm ) ) . ');">'
+			. '<input type="hidden" name="action" value="cosmic_purge_all" />'
+			. '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( 'cosmic_cache_admin' ) ) . '" />'
+			. '<button type="submit" class="cosmic-cache-clear-button" style="background:0 0;border:0;color:inherit;cursor:pointer;font:inherit;padding:0;">'
+			. esc_html__( 'Clear cache', 'cosmic-cache' )
+			. '</button></form>';
+
+		$wp_admin_bar->add_node(
+			array(
+				'id'    => 'cosmic-cache-clear',
+				'title' => $title,
+				'href'  => false,
+				'meta'  => array( 'class' => 'cosmic-cache-clear' ),
+			)
+		);
+	}
+
+	/**
+	 * Handle the admin-bar POST purge and redirect back (PRG) with a notice.
+	 *
+	 * @return void
+	 */
+	public function handle_admin_bar_purge(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die(
+				esc_html__( 'You do not have permission to purge the cache.', 'cosmic-cache' ),
+				'',
+				array( 'response' => 403 )
+			);
+		}
+
+		if ( 'POST' !== strtoupper( (string) ( $_SERVER['REQUEST_METHOD'] ?? 'GET' ) ) ) {
+			$this->admin_bar_purge_redirect( 'error', __( 'The cache was not purged: this action requires a POST request.', 'cosmic-cache' ) );
+			return;
+		}
+
+		$nonce = isset( $_POST['_wpnonce'] ) ? sanitize_key( wp_unslash( $_POST['_wpnonce'] ) ) : '';
+		if ( ! wp_verify_nonce( $nonce, 'cosmic_cache_admin' ) ) {
+			$this->admin_bar_purge_redirect( 'error', __( 'The cache was not purged: the security check failed. Reload the page and try again.', 'cosmic-cache' ) );
+			return;
+		}
+
+		$count   = $this->purge_all();
+		$message = sprintf(
+			/* translators: %s: number of cache files removed. */
+			_n( 'Cache purged (%s file removed).', 'Cache purged (%s files removed).', $count, 'cosmic-cache' ),
+			number_format_i18n( $count )
+		);
+		$this->admin_bar_purge_redirect( 'success', $message );
+	}
+
+	/**
+	 * Store a one-shot notice and redirect back to the referring admin page.
+	 *
+	 * @param string $type    success|error.
+	 * @param string $message Notice message.
+	 * @return void
+	 */
+	private function admin_bar_purge_redirect( string $type, string $message ): void {
+		set_transient(
+			'cosmic_cache_admin_notice',
+			array(
+				'type'    => $type,
+				'message' => $message,
+			),
+			60
 		);
 
-		add_action(
-			'admin_init',
-			static function () {
-				if ( ! isset( $_GET['cosmic_purge_all'] ) ) {
-					return;
-				}
-				if ( ! current_user_can( 'manage_options' ) || ! wp_verify_nonce( sanitize_key( wp_unslash( $_GET['cosmic_purge_all'] ) ), 'cosmic_cache_admin' ) ) {
-					return;
-				}
-				\CosmicCache\Plugin::instance()->purger()->purge_all();
-			}
-		);
+		$redirect = function_exists( 'wp_get_referer' ) ? wp_get_referer() : false;
+		if ( ! is_string( $redirect ) || '' === $redirect ) {
+			$redirect = admin_url();
+		}
+		if ( function_exists( 'wp_safe_redirect' ) ) {
+			wp_safe_redirect( $redirect );
+		}
+		exit;
 	}
 
 	/**

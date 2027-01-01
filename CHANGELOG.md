@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Admin bar Clear cache** (UI-H3, F-14): replaced the nonce-guarded GET
+  link with a confirmed POST form to `admin-post.php` and a PRG redirect with
+  a one-shot success/error notice; GET requests and invalid nonces never
+  purge, and refreshing the page no longer repeats the wipe.
 - **Admin Tools preload feedback** (F-05, F-11, F-17): the AJAX "Preload
   now" action reports explicit reasons (`disabled`, `locked`,
   `bypass_user_agent`, `no_urls`, `up_to_date`, `completed`, `in_progress`)

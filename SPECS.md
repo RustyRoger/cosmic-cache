@@ -416,7 +416,7 @@ Each stage is an isolated filter (`cosmic_cache_html_stage_*`) and is skipped wh
   - Options API (`register_setting`) with sanitize callbacks; sections per tab.
   - Every save regenerates `config.php`; changing any key in `SettingsPage::html_purge_keys()` (page-cache keys plus the whole optimization pipeline and the CDN rewrite) triggers a cache purge. Delivery-only `cache_headers` is not a purge key.
   - Tools tab: Purge Cache, Purge URL(s) textarea, Preload Now, Debug log viewer (shown when debug logging is active — the `debug` setting or `COSMIC_CACHE_DEBUG`).
-- **Admin bar**: when `show_admin_bar_button` is enabled, a "Clear cache" button (nonce-guarded, `manage_options`) appears in the toolbar on the front end for quick purges.
+- **Admin bar**: when `show_admin_bar_button` is enabled, a "Clear cache" button (nonce-guarded, `manage_options`) appears in the toolbar for quick purges. It submits a confirmed POST to `admin-post.php` (`cosmic_purge_all`), redirects back with PRG and shows a one-shot result notice; GET requests and stale nonces never purge and report an error.
 - **PurgeController**: authenticated AJAX actions `cosmic_purge_all`, `cosmic_purge_urls`, `cosmic_preload`; nonce `cosmic_cache_admin`; capability `manage_options`.
 - **Notice.php**: warnings for missing drop-in, unwritable cache dir, PHP < 8.0, unavailable object-cache backend, non-Cosmic drop-in detected, possibly-stale critical CSS.
 

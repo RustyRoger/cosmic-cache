@@ -539,3 +539,134 @@ if ( ! function_exists( 'apcu_key_info' ) ) {
 		return array( 'ttl' => $entry['expire'] > 0 ? max( 0, $entry['expire'] - time() ) : 0 );
 	}
 }
+
+if ( ! function_exists( 'admin_url' ) ) {
+	function admin_url( $path = '' ) {
+		return 'https://example.com/wp-admin/' . ltrim( (string) $path, '/' );
+	}
+}
+
+if ( ! function_exists( 'is_user_logged_in' ) ) {
+	function is_user_logged_in() {
+		return (bool) ( $GLOBALS['cosmic_test_user_logged_in'] ?? false );
+	}
+}
+
+if ( ! function_exists( 'wp_create_nonce' ) ) {
+	function wp_create_nonce( $action = -1 ) {
+		$action = (string) $action;
+		if ( isset( $GLOBALS['cosmic_test_nonces'][ $action ] ) ) {
+			return (string) $GLOBALS['cosmic_test_nonces'][ $action ];
+		}
+		return 'nonce-' . sanitize_key( $action );
+	}
+}
+
+if ( ! function_exists( 'wp_verify_nonce' ) ) {
+	function wp_verify_nonce( $nonce, $action = -1 ) {
+		$action = (string) $action;
+		if ( isset( $GLOBALS['cosmic_test_nonces'][ $action ] ) ) {
+			return hash_equals( (string) $GLOBALS['cosmic_test_nonces'][ $action ], (string) $nonce ) ? 1 : false;
+		}
+		return hash_equals( wp_create_nonce( $action ), (string) $nonce ) ? 1 : false;
+	}
+}
+
+if ( ! class_exists( 'CosmicRedirectException' ) ) {
+	class CosmicRedirectException extends \Exception {
+		/** @var string */
+		public $location;
+		/** @var int */
+		public $status;
+		public function __construct( string $location, int $status = 302 ) {
+			parent::__construct( $location );
+			$this->location = $location;
+			$this->status   = $status;
+		}
+	}
+}
+
+if ( ! function_exists( 'wp_safe_redirect' ) ) {
+	function wp_safe_redirect( $location, $status = 302, $x_redirect_by = 'WordPress' ) {
+		throw new CosmicRedirectException( (string) $location, (int) $status );
+	}
+}
+
+if ( ! function_exists( 'wp_get_referer' ) ) {
+	function wp_get_referer() {
+		return $GLOBALS['cosmic_test_referer'] ?? false;
+	}
+}
+
+if ( ! class_exists( 'CosmicWpDieException' ) ) {
+	class CosmicWpDieException extends \Exception {
+		/** @var string */
+		public $message_text;
+		/** @var array<string,mixed> */
+		public $args;
+		public function __construct( string $message_text, array $args = array() ) {
+			parent::__construct( $message_text );
+			$this->message_text = $message_text;
+			$this->args         = $args;
+		}
+	}
+}
+
+if ( ! function_exists( 'wp_die' ) ) {
+	function wp_die( $message = '', $title = '', $args = array() ) {
+		throw new CosmicWpDieException( (string) $message, is_array( $args ) ? $args : array() );
+	}
+}
+
+if ( ! class_exists( 'CosmicJsonResponseException' ) ) {
+	class CosmicJsonResponseException extends \Exception {
+		/** @var bool */
+		public $success;
+		/** @var mixed */
+		public $data;
+		/** @var int */
+		public $status;
+		public function __construct( bool $success, $data, int $status ) {
+			parent::__construct( 'json response' );
+			$this->success = $success;
+			$this->data    = $data;
+			$this->status  = $status;
+		}
+	}
+}
+
+if ( ! function_exists( 'wp_send_json_success' ) ) {
+	function wp_send_json_success( $data = null, $status_code = 200 ) {
+		throw new CosmicJsonResponseException( true, $data, (int) $status_code );
+	}
+}
+
+if ( ! function_exists( 'wp_send_json_error' ) ) {
+	function wp_send_json_error( $data = null, $status_code = 200 ) {
+		throw new CosmicJsonResponseException( false, $data, (int) $status_code );
+	}
+}
+
+if ( ! function_exists( 'wp_json_encode' ) ) {
+	function wp_json_encode( $data ) {
+		return (string) json_encode( $data );
+	}
+}
+
+if ( ! function_exists( 'esc_js' ) ) {
+	function esc_js( $text ) {
+		return $text;
+	}
+}
+
+if ( ! function_exists( 'number_format_i18n' ) ) {
+	function number_format_i18n( $number, $decimals = 0 ) {
+		return number_format( (float) $number, (int) $decimals );
+	}
+}
+
+if ( ! function_exists( '_n' ) ) {
+	function _n( $single, $plural, $number, $domain = null ) {
+		return 1 === (int) $number ? $single : $plural;
+	}
+}
