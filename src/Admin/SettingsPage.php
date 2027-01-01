@@ -335,8 +335,9 @@ final class SettingsPage {
 
 		echo '<h2 class="nav-tab-wrapper">';
 		foreach ( $this->tabs as $key => $label ) {
-			$class = $active === $key ? ' nav-tab-active' : '';
-			echo '<a class="nav-tab' . esc_attr( $class ) . '" href="' . esc_url( add_query_arg( 'tab', $key, $url ) ) . '">'
+			$class   = $active === $key ? ' nav-tab-active' : '';
+			$current = $active === $key ? ' aria-current="page"' : '';
+			echo '<a class="nav-tab' . esc_attr( $class ) . '" href="' . esc_url( add_query_arg( 'tab', $key, $url ) ) . '"' . $current . '>'
 				. esc_html__( $label, 'cosmic-cache' ) . '</a>';
 		}
 		echo '</h2>';

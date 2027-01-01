@@ -109,6 +109,8 @@ from a persistent queue on the next tick.
 == Changelog ==
 
 = 1.2.0 =
+* Admin form controls have explicit labels, descriptions and unique ids;
+  tabs expose aria-current and the Redis password row shows textual state.
 * Tools debug log reads only the last 100 lines without loading the whole
   file, explains how to toggle debug with WP-CLI/constant, and offers a
   noscript WP-CLI hint; notice drop-in detection reads only the header.

@@ -2,10 +2,67 @@
 /**
  * Field helpers shared by settings views.
  *
+ * Every control gets a unique id, a programmatic label in the row header and
+ * an aria-describedby link to its help text so screen readers announce the
+ * short label first and the description on demand (UI-H1).
+ *
  * @package cosmic-cache
  */
 
 if ( ! function_exists( 'cosmic_field_checkbox' ) ) :
+
+	/**
+	 * Stable id for a settings control derived from its option key.
+	 *
+	 * @param string $key
+	 * @return string
+	 */
+	function cosmic_field_id( string $key ): string {
+		return 'cosmic-cache-' . str_replace( '_', '-', $key );
+	}
+
+	/**
+	 * Render the label cell of a settings row.
+	 *
+	 * @param string $key
+	 * @param string $label
+	 * @return string
+	 */
+	function cosmic_field_th( string $key, string $label ): string {
+		$id = cosmic_field_id( $key );
+		return '<tr><th scope="row"><label for="' . esc_attr( $id ) . '">'
+			. esc_html__( $label, 'cosmic-cache' ) . '</label></th><td>';
+	}
+
+	/**
+	 * Render the description paragraph linked via aria-describedby.
+	 *
+	 * @param string $key
+	 * @param string $description
+	 * @return string Empty when no description is given.
+	 */
+	function cosmic_field_description( string $key, string $description ): string {
+		if ( '' === $description ) {
+			return '';
+		}
+		$id = cosmic_field_id( $key ) . '-description';
+		return '<p class="description" id="' . esc_attr( $id ) . '">'
+			. esc_html__( $description, 'cosmic-cache' ) . '</p>';
+	}
+
+	/**
+	 * aria-describedby attribute pointing at the description paragraph.
+	 *
+	 * @param string $key
+	 * @param string $description
+	 * @return string
+	 */
+	function cosmic_field_describedby( string $key, string $description ): string {
+		if ( '' === $description ) {
+			return '';
+		}
+		return ' aria-describedby="' . esc_attr( cosmic_field_id( $key ) . '-description' ) . '"';
+	}
 
 	/**
 	 * @param string $key
@@ -15,11 +72,16 @@ if ( ! function_exists( 'cosmic_field_checkbox' ) ) :
 	 * @return void
 	 */
 	function cosmic_field_checkbox( string $key, string $label, string $description, array $settings ): void {
+		$id      = cosmic_field_id( $key );
 		$checked = ! empty( $settings[ $key ] ) ? 'checked="checked"' : '';
-		echo '<tr><th scope="row">' . esc_html__( $label, 'cosmic-cache' ) . '</th><td>';
+		echo cosmic_field_th( $key, $label ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in helper.
 		echo '<input type="hidden" name="cosmic_cache_settings[' . esc_attr( $key ) . ']" value="0" />';
-		echo '<label><input type="checkbox" name="cosmic_cache_settings[' . esc_attr( $key ) . ']" value="1" ' . $checked . ' /> '
-			. '<span class="description">' . esc_html__( $description, 'cosmic-cache' ) . '</span></label>';
+		echo '<input type="checkbox" id="' . esc_attr( $id ) . '" name="cosmic_cache_settings[' . esc_attr( $key ) . ']" value="1" ' . $checked
+			. cosmic_field_describedby( $key, $description ) . ' />'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+		if ( '' !== $description ) {
+			echo '<p class="description" id="' . esc_attr( $id . '-description' ) . '">'
+				. esc_html__( $description, 'cosmic-cache' ) . '</p>';
+		}
 		echo '</td></tr>';
 	}
 
@@ -33,22 +95,23 @@ if ( ! function_exists( 'cosmic_field_checkbox' ) ) :
 	 * @return void
 	 */
 	function cosmic_field_text( string $key, string $label, string $description, array $settings, string $type = 'text', array $attrs = array() ): void {
-		$value   = isset( $settings[ $key ] ) ? (string) $settings[ $key ] : '';
-		$extra   = '';
+		$id    = cosmic_field_id( $key );
+		$value = isset( $settings[ $key ] ) ? (string) $settings[ $key ] : '';
+		$extra = '';
 		foreach ( $attrs as $name => $attr_value ) {
 			$extra .= ' ' . esc_attr( $name ) . '="' . esc_attr( (string) $attr_value ) . '"';
 		}
-		echo '<tr><th scope="row">' . esc_html__( $label, 'cosmic-cache' ) . '</th><td>';
-		echo '<input type="' . esc_attr( $type ) . '" name="cosmic_cache_settings[' . esc_attr( $key ) . ']" value="' . esc_attr( $value ) . '" class="regular-text"' . $extra . ' />';
-		if ( $description ) {
-			echo '<p class="description">' . esc_html__( $description, 'cosmic-cache' ) . '</p>';
-		}
+		echo cosmic_field_th( $key, $label ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in helper.
+		echo '<input type="' . esc_attr( $type ) . '" id="' . esc_attr( $id ) . '" name="cosmic_cache_settings[' . esc_attr( $key ) . ']" value="' . esc_attr( $value ) . '" class="regular-text"'
+			. cosmic_field_describedby( $key, $description ) . $extra . ' />'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+		echo cosmic_field_description( $key, $description ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in helper.
 		echo '</td></tr>';
 	}
 
 	/**
-	 * Masked password field. Secrets are never stored in settings/config.php;
-	 * this displays only whether the wp-config.php constant/env is configured.
+	 * Read-only password status. Secrets are never stored in settings/config.php
+	 * and no fake password input is rendered: the UI states whether the
+	 * wp-config.php constant/environment variable is configured (UI-L2).
 	 *
 	 * @param string $key
 	 * @param string $label
@@ -57,16 +120,31 @@ if ( ! function_exists( 'cosmic_field_checkbox' ) ) :
 	 * @return void
 	 */
 	function cosmic_field_password( string $key, string $label, string $description, bool $configured ): void {
-		$placeholder = $configured ? str_repeat( '•', 8 ) : __( 'Not configured', 'cosmic-cache' );
+		$constant = 'COSMIC_CACHE_REDIS_PASSWORD';
+		if ( $configured ) {
+			$status = sprintf(
+				/* translators: %s: configuration constant name. */
+				__( 'Configured — the password is read from %s in wp-config.php or the environment and is never displayed.', 'cosmic-cache' ),
+				$constant
+			);
+		} else {
+			$status = sprintf(
+				/* translators: %s: configuration constant name. */
+				__( 'Not configured — define %s in wp-config.php or the environment to authenticate Redis.', 'cosmic-cache' ),
+				$constant
+			);
+		}
 		echo '<tr><th scope="row">' . esc_html__( $label, 'cosmic-cache' ) . '</th><td>';
-		echo '<input type="password" id="' . esc_attr( $key ) . '" value="" placeholder="' . esc_attr( $placeholder ) . '" class="regular-text" autocomplete="new-password" readonly="readonly" disabled="disabled" />';
-		if ( $description ) {
-			echo '<p class="description">' . esc_html__( $description, 'cosmic-cache' ) . '</p>';
+		echo '<p class="cosmic-secret-status" id="' . esc_attr( cosmic_field_id( $key ) . '-status' ) . '">'
+			. esc_html( $status ) . '</p>';
+		if ( '' !== $description ) {
+			echo '<p class="description" id="' . esc_attr( cosmic_field_id( $key ) . '-description' ) . '">'
+				. esc_html__( $description, 'cosmic-cache' ) . '</p>';
 		}
 		echo '</td></tr>';
 	}
 
-	/**
+/**
 	 * List field stored as an array (comma-separated input).
 	 *
 	 * @param string $key
@@ -76,12 +154,12 @@ if ( ! function_exists( 'cosmic_field_checkbox' ) ) :
 	 * @return void
 	 */
 	function cosmic_field_list( string $key, string $label, string $description, array $settings ): void {
+		$id    = cosmic_field_id( $key );
 		$value = isset( $settings[ $key ] ) && is_array( $settings[ $key ] ) ? implode( ', ', $settings[ $key ] ) : '';
-		echo '<tr><th scope="row">' . esc_html__( $label, 'cosmic-cache' ) . '</th><td>';
-		echo '<input type="text" name="cosmic_cache_settings[' . esc_attr( $key ) . ']" value="' . esc_attr( $value ) . '" class="regular-text" />';
-		if ( $description ) {
-			echo '<p class="description">' . esc_html__( $description, 'cosmic-cache' ) . '</p>';
-		}
+		echo cosmic_field_th( $key, $label ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in helper.
+		echo '<input type="text" id="' . esc_attr( $id ) . '" name="cosmic_cache_settings[' . esc_attr( $key ) . ']" value="' . esc_attr( $value ) . '" class="regular-text"'
+			. cosmic_field_describedby( $key, $description ) . ' />'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+		echo cosmic_field_description( $key, $description ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in helper.
 		echo '</td></tr>';
 	}
 
@@ -95,12 +173,12 @@ if ( ! function_exists( 'cosmic_field_checkbox' ) ) :
 	 * @return void
 	 */
 	function cosmic_field_textarea_list( string $key, string $label, string $description, array $settings ): void {
+		$id    = cosmic_field_id( $key );
 		$value = isset( $settings[ $key ] ) && is_array( $settings[ $key ] ) ? implode( "\n", $settings[ $key ] ) : '';
-		echo '<tr><th scope="row">' . esc_html__( $label, 'cosmic-cache' ) . '</th><td>';
-		echo '<textarea name="cosmic_cache_settings[' . esc_attr( $key ) . ']" rows="5" class="large-text">' . esc_textarea( $value ) . '</textarea>';
-		if ( $description ) {
-			echo '<p class="description">' . esc_html__( $description, 'cosmic-cache' ) . '</p>';
-		}
+		echo cosmic_field_th( $key, $label ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in helper.
+		echo '<textarea id="' . esc_attr( $id ) . '" name="cosmic_cache_settings[' . esc_attr( $key ) . ']" rows="5" class="large-text"'
+			. cosmic_field_describedby( $key, $description ) . '>' . esc_textarea( $value ) . '</textarea>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+		echo cosmic_field_description( $key, $description ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in helper.
 		echo '</td></tr>';
 	}
 
@@ -114,12 +192,12 @@ if ( ! function_exists( 'cosmic_field_checkbox' ) ) :
 	 * @return void
 	 */
 	function cosmic_field_textarea( string $key, string $label, string $description, array $settings ): void {
+		$id    = cosmic_field_id( $key );
 		$value = isset( $settings[ $key ] ) ? (string) $settings[ $key ] : '';
-		echo '<tr><th scope="row">' . esc_html__( $label, 'cosmic-cache' ) . '</th><td>';
-		echo '<textarea name="cosmic_cache_settings[' . esc_attr( $key ) . ']" rows="8" class="large-text code">' . esc_textarea( $value ) . '</textarea>';
-		if ( $description ) {
-			echo '<p class="description">' . esc_html__( $description, 'cosmic-cache' ) . '</p>';
-		}
+		echo cosmic_field_th( $key, $label ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in helper.
+		echo '<textarea id="' . esc_attr( $id ) . '" name="cosmic_cache_settings[' . esc_attr( $key ) . ']" rows="8" class="large-text code"'
+			. cosmic_field_describedby( $key, $description ) . '>' . esc_textarea( $value ) . '</textarea>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+		echo cosmic_field_description( $key, $description ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in helper.
 		echo '</td></tr>';
 	}
 
@@ -134,17 +212,17 @@ if ( ! function_exists( 'cosmic_field_checkbox' ) ) :
 	 * @return void
 	 */
 	function cosmic_field_select( string $key, string $label, string $description, array $options, array $settings ): void {
+		$id      = cosmic_field_id( $key );
 		$current = isset( $settings[ $key ] ) ? (string) $settings[ $key ] : '';
-		echo '<tr><th scope="row">' . esc_html__( $label, 'cosmic-cache' ) . '</th><td>';
-		echo '<select name="cosmic_cache_settings[' . esc_attr( $key ) . ']">';
+		echo cosmic_field_th( $key, $label ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in helper.
+		echo '<select id="' . esc_attr( $id ) . '" name="cosmic_cache_settings[' . esc_attr( $key ) . ']"'
+			. cosmic_field_describedby( $key, $description ) . '>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
 		foreach ( $options as $value => $text ) {
 			$selected = ( $current === $value ) ? 'selected="selected"' : '';
 			echo '<option value="' . esc_attr( $value ) . '" ' . $selected . '>' . esc_html__( $text, 'cosmic-cache' ) . '</option>';
 		}
 		echo '</select>';
-		if ( $description ) {
-			echo '<p class="description">' . esc_html__( $description, 'cosmic-cache' ) . '</p>';
-		}
+		echo cosmic_field_description( $key, $description ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in helper.
 		echo '</td></tr>';
 	}
 

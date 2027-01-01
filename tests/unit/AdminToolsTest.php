@@ -118,7 +118,8 @@ namespace CosmicCache\Tests {
 				include SettingsPage::view_for( 'tools' );
 				$out = (string) ob_get_clean();
 
-				$this->assertStringContainsString( 'aria-label="Debug log"', $out );
+				$this->assertStringContainsString( '<label for="cosmic-debug-log" class="screen-reader-text">Debug log</label>', $out );
+				$this->assertStringContainsString( 'id="cosmic-debug-log"', $out );
 				$this->assertStringContainsString( 'log-line-150', $out );
 				$this->assertStringNotContainsString( 'log-line-1\n', $out );
 				$this->assertStringContainsString( 'Debug logging is on. Disable it with "wp cosmic debug off"', $out );

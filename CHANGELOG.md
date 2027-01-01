@@ -35,6 +35,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Admin form labels and accessibility semantics** (UI-H1, UI-L1, UI-L2):
+  every settings control has a unique id, an explicit `<label for>`, and
+  `aria-describedby` pointing at its help text; checkbox labels are now the
+  short setting name instead of the long description; the active tab sets
+  `aria-current="page"`; the Redis password row shows a textual configured/not
+  configured state naming `COSMIC_CACHE_REDIS_PASSWORD` instead of a fake
+  disabled input.
 - **Admin Tools debug/no-JS and notice header check** (F-12, F-13, F-18,
   F-19): the debug log viewer reads only a bounded tail window instead of
   loading the whole file, shows how to enable/disable logging (`wp cosmic

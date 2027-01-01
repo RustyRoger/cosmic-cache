@@ -29,13 +29,13 @@ $preload_blocked = \CosmicCache\Cache\Preloader::bypass_user_agent_patterns( $se
 		</td>
 	</tr>
 	<tr>
-		<th scope="row"><?php esc_html_e( 'Purge URL(s)', 'cosmic-cache' ); ?></th>
+		<th scope="row"><label for="cosmic-purge-urls"><?php esc_html_e( 'Purge URL(s)', 'cosmic-cache' ); ?></label></th>
 		<td>
-			<textarea name="cosmic_purge_urls" rows="4" class="large-text" placeholder="https://example.com/page/"></textarea>
+			<textarea id="cosmic-purge-urls" name="cosmic_purge_urls" rows="4" class="large-text" placeholder="https://example.com/page/" aria-describedby="cosmic-purge-urls-description"></textarea>
 			<p>
 				<button type="button" class="button" data-cosmic-action="purge_urls"><?php esc_html_e( 'Purge URLs', 'cosmic-cache' ); ?></button>
 			</p>
-			<p class="description"><?php esc_html_e( 'Remove a specific page from the cache. One URL per line.', 'cosmic-cache' ); ?></p>
+			<p class="description" id="cosmic-purge-urls-description"><?php esc_html_e( 'Remove a specific page from the cache. One URL per line.', 'cosmic-cache' ); ?></p>
 		</td>
 	</tr>
 	<tr>
@@ -69,7 +69,8 @@ $preload_blocked = \CosmicCache\Cache\Preloader::bypass_user_agent_patterns( $se
 <?php if ( $debug_active ) : ?>
 	<?php $debug_tail = \CosmicCache\Config::debugLogTail( 100 ); ?>
 	<?php if ( '' !== $debug_tail ) : ?>
-		<textarea readonly rows="14" class="large-text code" aria-label="<?php echo esc_attr__( 'Debug log', 'cosmic-cache' ); ?>"><?php echo esc_textarea( $debug_tail ); ?></textarea>
+		<label for="cosmic-debug-log" class="screen-reader-text"><?php esc_html_e( 'Debug log', 'cosmic-cache' ); ?></label>
+		<textarea id="cosmic-debug-log" readonly rows="14" class="large-text code"><?php echo esc_textarea( $debug_tail ); ?></textarea>
 		<p class="description"><?php echo esc_html( $debug_file ); ?></p>
 		<p class="description"><?php esc_html_e( 'Debug logging is on. Disable it with "wp cosmic debug off" or by removing the COSMIC_CACHE_DEBUG constant.', 'cosmic-cache' ); ?></p>
 	<?php else : ?>

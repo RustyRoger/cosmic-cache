@@ -888,9 +888,6 @@ msgstr "Generazione in corso — potrebbe richiedere alcuni secondi…"
 msgid "Network error. Check your connection and try again."
 msgstr "Errore di rete. Controlla la connessione e riprova."
 
-msgid "Not configured"
-msgstr "Non configurata"
-
 msgid "Optional database index (default 0). Can be overridden by COSMIC_CACHE_REDIS_DATABASE in wp-config.php. Only used when Backend is redis."
 msgstr "Indice database opzionale (predefinito 0). Può essere sovrascritto da COSMIC_CACHE_REDIS_DATABASE in wp-config.php. Usato solo con Backend redis."
 
@@ -1029,3 +1026,10 @@ msgstr "La registrazione di debug è attiva. Disattivala con \"wp cosmic debug o
 
 msgid "These tools need JavaScript. If JavaScript is disabled, use WP-CLI instead: wp cosmic purge, wp cosmic preload and wp cosmic debug on."
 msgstr "Questi strumenti richiedono JavaScript. Se JavaScript è disabilitato, usa WP-CLI: wp cosmic purge, wp cosmic preload e wp cosmic debug on."
+
+
+msgid "Configured — the password is read from %s in wp-config.php or the environment and is never displayed."
+msgstr "Configurata — la password viene letta da %s in wp-config.php o dall'ambiente e non viene mai mostrata."
+
+msgid "Not configured — define %s in wp-config.php or the environment to authenticate Redis."
+msgstr "Non configurata — definisci %s in wp-config.php o nell'ambiente per autenticare Redis."
